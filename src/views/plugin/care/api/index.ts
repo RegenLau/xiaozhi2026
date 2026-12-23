@@ -264,6 +264,7 @@ export interface CareState {
     at: string
     actor: string
     memo?: string
+    storedOnly?: boolean
     evidence?: Evidence
   }[]
   revision: number
@@ -323,6 +324,8 @@ export type ImportPerson = Pick<Person, 'name' | 'age' | 'gender' | 'phone' | 'r
 export type ImportDevice = Pick<Device, 'code' | 'kind' | 'alias' | 'sn' | 'mac'> &
   Partial<Pick<Device, 'version' | 'battery' | 'online'>>
 type Binding = { devices: number[]; primary: number }
+export type Prescription = CareState['prescriptions'][number]
+type PrescriptionPlan = Pick<Plan, 'start' | 'end' | 'meds'> & { id?: number }
 interface Actions {
   'workbench/advance': { until: string }
   'health/manage':
@@ -377,6 +380,10 @@ interface Actions {
       }
     | { action: 'cancel' | 'send' | 'close'; note?: string; id: number; patientId: number }
   'conversations/manage': { result?: string; id: number; patientId: number; note: string }
+  'patients/prescriptions/save': { patientId: number; rx: string } & (
+    | { evidence: Evidence; plan?: PrescriptionPlan }
+    | { plan: PrescriptionPlan }
+  )
   'patients/intake/save': Info &
     Binding & {
       deviceId?: number

@@ -517,6 +517,121 @@ function patientWrite(c, b, isNew) {
   note(c, id, c.operator, isNew ? '建立档案' : b.section ? '保存' + b.section : '更新档案')
   return id
 }
+function validateEvidence(c, rx, evidence) {
+  check(
+    validText(rx, 60) && !c.prescriptions.some((r) => r.number === rx),
+    '请填写未登记的处方编号'
+  )
+  check(
+    Array.isArray(evidence.original) &&
+      evidence.original.length &&
+      evidence.original.every((m) => m && validText(m.name) && Array.isArray(m.times)) &&
+      validText(evidence.source),
+    '处方识别资料不完整'
+  )
+  check(
+    !evidence.image ||
+      (typeof evidence.image === 'string' &&
+        evidence.image.length < 2000000 &&
+        /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(evidence.image)),
+    '请重新拍摄或选择处方图片'
+  )
+  if (evidence.items !== undefined)
+    check(
+      Array.isArray(evidence.items) &&
+        evidence.items.length <= 15 &&
+        evidence.items.every(
+          (m) =>
+            m &&
+            validText(m.name) &&
+            Array.isArray(m.times) &&
+            m.times.every(timeOk) &&
+            typeof m.dose === 'string'
+        ),
+      '请检查带入的药品信息'
+    )
+  const validDetails = (d) =>
+    d &&
+    dayOk(d.issued) &&
+    [d.facility, d.department, d.prescriber, d.diagnosis].every(
+      (s) => typeof s === 'string' && s.length <= 200
+    )
+  check(validDetails(evidence.details), '请检查处方日期与开方信息')
+  if (evidence.recognized !== undefined) {
+    const patient = evidence.recognized?.patient
+    check(
+      patient &&
+        validText(patient.name, 24) &&
+        validText(patient.rx, 60) &&
+        typeof patient.phone === 'string' &&
+        patient.phone.length <= 20 &&
+        typeof patient.gender === 'string' &&
+        patient.gender.length <= 10 &&
+        Number.isInteger(patient.age) &&
+        validDetails(evidence.recognized.details),
+      '处方识别信息格式不正确'
+    )
+  }
+}
+
+// 复诊只登记处方和可选的方案，不能借此修改患者身份、作息或设备。
+function savePrescription(c, { patientId, rx, evidence, plan }) {
+  const patient = activePatient(c, patientId)
+  check(validText(rx, 60), '请填写处方编号')
+  const number = rx.trim()
+  const record = c.prescriptions.find((r) => r.patientId === patientId && r.number === number)
+  if (evidence) {
+    validateEvidence(c, number, evidence)
+    const identity = evidence.recognized?.patient
+    check(!evidence.image || identity, '缺少处方识别信息')
+    if (identity) {
+      check(
+        ['name', 'gender', 'age', 'phone'].every(
+          (key) => identity[key] === '' || identity[key] === patient[key]
+        ),
+        '处方患者信息与档案不一致，请检查处方'
+      )
+    }
+    check(evidence.details.issued <= c.today, '开方日期不能晚于今天')
+    check(evidence.items?.length, '请先录入处方药品')
+    check(new Set(evidence.items.map(medKey)).size === evidence.items.length, '处方药品重复')
+    recordRx(c, patient, number, evidence.source, c.operator, { evidence, storedOnly: !plan })
+  } else {
+    check(plan && record?.storedOnly, '请选择该患者尚未用于方案的处方')
+  }
+  if (!plan) return patientId
+
+  const prior = c.plans
+    .filter((v) => v.patientId === patientId && v.end >= c.today)
+    .sort((a, b) => b.start.localeCompare(a.start))[0]
+  check(plan.id === prior?.id, '提醒方案已变化，请刷新后重试')
+  check([c.today, shiftDay(c.today, 1)].includes(plan.start), '请选择今天或明天生效')
+  check(
+    Array.isArray(plan.meds) && plan.meds.every((m) => m && Number.parseFloat(m.dose) > 0),
+    '请补全药品与单次剂量'
+  )
+  check(new Set(plan.meds.map(medKey)).size === plan.meds.length, '请勿重复添加同一药品')
+  changePlan(
+    c,
+    {
+      id: prior?.id,
+      patientId,
+      title: prior?.title || '日常用药计划',
+      start: plan.start,
+      end: plan.end ?? prior?.end ?? '',
+      meds: plan.meds,
+      rx: number,
+      reason: '复诊调整提醒方案',
+      dispatch: true
+    },
+    !!prior
+  )
+  if (record) record.storedOnly = false
+  patient.rx = number
+  patient.updated = formatDateTime()
+  return patientId
+}
+
 // 档案、设备、处方和可选方案在同一份模拟状态上校验，通过后才整体提交。
 function saveIntake(c, b) {
   const { devices, primary, deviceId, scanId, evidence, plan } = b
@@ -527,62 +642,7 @@ function saveIntake(c, b) {
   )
   check(!scanId || (devices.includes(scanId) && b.checked), '请检查扫码信息并保留设备')
   const rx = String(b.rx || '').trim()
-  if (evidence) {
-    check(
-      validText(rx, 60) && !c.prescriptions.some((r) => r.number === rx),
-      '请填写未登记的处方编号'
-    )
-    check(
-      Array.isArray(evidence.original) &&
-        evidence.original.length &&
-        evidence.original.every((m) => m && validText(m.name) && Array.isArray(m.times)) &&
-        validText(evidence.source),
-      '处方识别资料不完整'
-    )
-    check(
-      !evidence.image ||
-        (typeof evidence.image === 'string' &&
-          evidence.image.length < 2000000 &&
-          /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(evidence.image)),
-      '请重新拍摄或选择处方图片'
-    )
-    if (evidence.items !== undefined)
-      check(
-        Array.isArray(evidence.items) &&
-          evidence.items.length <= 15 &&
-          evidence.items.every(
-            (m) =>
-              m &&
-              validText(m.name) &&
-              Array.isArray(m.times) &&
-              m.times.every(timeOk) &&
-              typeof m.dose === 'string'
-          ),
-        '请检查带入的药品信息'
-      )
-    const validDetails = (d) =>
-      d &&
-      dayOk(d.issued) &&
-      [d.facility, d.department, d.prescriber, d.diagnosis].every(
-        (s) => typeof s === 'string' && s.length <= 200
-      )
-    check(validDetails(evidence.details), '请检查处方日期与开方信息')
-    if (evidence.recognized !== undefined) {
-      const patient = evidence.recognized?.patient
-      check(
-        patient &&
-          validText(patient.name, 24) &&
-          validText(patient.rx, 60) &&
-          typeof patient.phone === 'string' &&
-          patient.phone.length <= 20 &&
-          typeof patient.gender === 'string' &&
-          patient.gender.length <= 10 &&
-          Number.isInteger(patient.age) &&
-          validDetails(evidence.recognized.details),
-        '处方识别信息格式不正确'
-      )
-    }
-  }
+  if (evidence) validateEvidence(c, rx, evidence)
   let id = b.id
   if (id) {
     const p = activePatient(c, id)
@@ -866,7 +926,7 @@ function changePlan(c, b, edit) {
   const created = {
     suppressed: [],
     rx,
-    evidence: b.evidence || old?.evidence,
+    evidence: b.evidence || (rx === old?.rx ? old?.evidence : undefined),
     id: c.nextPlan++,
     patientId,
     title: title.trim(),
@@ -1417,7 +1477,7 @@ function allowWrite(c, req, path, b) {
     check(!b.pharmacist || b.pharmacist === req.careActor, '只能为本人建档')
   let id = b.patientId
   if (path === 'tasks/update') id = find(schedule(c, b.date), b.id).patientId
-  if (key === 'patients' && b.id) id = b.id
+  if (key === 'patients' && b.id && path !== 'patients/prescriptions/save') id = b.id
   if (id)
     check(
       view.patients.some((p) => p.id === id),
@@ -1798,6 +1858,7 @@ export function registerCare(app, state) {
     })
   )
   write('post', 'patients/intake/save', saveIntake)
+  write('post', 'patients/prescriptions/save', savePrescription)
   write('post', 'patients/save', (c, b) => patientWrite(c, b, true))
   write('put', 'patients/update', (c, b) => patientWrite(c, b, false))
   const updateBinding = (c, b) => bind(c, b.patientId, b.devices, b.primary)

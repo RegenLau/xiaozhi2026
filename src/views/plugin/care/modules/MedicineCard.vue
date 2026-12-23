@@ -1,6 +1,6 @@
 <template>
   <article class="medicine-card" :aria-label="item.name">
-    <header class="xz-split">
+    <header v-if="!compact" class="xz-split">
       <div class="xz-line">
         <span class="xz-order">{{ index + 1 }}</span>
         <div class="med-identity">
@@ -16,8 +16,8 @@
         <ElButton link type="danger" @click="$emit('remove')">移除</ElButton>
       </div>
     </header>
-    <div class="med-fields">
-      <div>
+    <div class="med-fields" :class="{ compact }">
+      <div v-if="!compact">
         <span>开始日期</span>
         <ElDatePicker
           v-model="item.startDate"
@@ -92,10 +92,10 @@
 <script setup lang="ts">
   import { displayLabel } from '../services'
   import type { Slot } from '../api'
-  import type { Entry } from '../planning'
+  import { arrangeByRoutine, type Entry } from '../planning'
   import { useCare, mealLabels, slotTime } from '../model'
   import MedicineAmount from './MedicineAmount.vue'
-  const props = defineProps<{ routine: string[]; index: number }>()
+  const props = defineProps<{ routine: string[]; index: number; compact?: boolean }>()
   const item = defineModel<Entry>({ required: true })
   defineEmits<{ replace: []; remove: [] }>()
   const { state } = useCare()
@@ -123,13 +123,7 @@
     }
   }
   function applyRoutine() {
-    item.value.slots.forEach((s, i) => {
-      if (i > 3) return
-      s.anchor = anchor(i)
-      s.offset = 0
-      if (['餐前', '餐后', '随餐', '睡前'].includes(s.guide)) guideChange(s, i)
-      else sync(s)
-    })
+    arrangeByRoutine(item.value.slots, props.routine)
   }
   function frequency(n: number) {
     const slots = item.value.slots
@@ -185,6 +179,10 @@
         1.12fr
       );
     margin-top: 16px;
+  }
+  .med-fields.compact {
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    margin-top: 0;
   }
   .med-fields > div > span,
   .schedule-caption {

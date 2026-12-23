@@ -11,7 +11,12 @@
       >
     </div>
     <div v-if="!preview || kind !== 'prescription'" class="rx-start">
-      <div class="intake-capture" @dragover.prevent @drop.prevent="drop">
+      <div
+        class="intake-capture"
+        :class="{ compact: patientId && meds.length }"
+        @dragover.prevent
+        @drop.prevent="drop"
+      >
         <div class="sheet-wrapper" aria-hidden="true">
           <div class="rx-sheet"
             ><strong>{{ kind === 'prescription' ? '℞' : kind === 'package' ? '药' : '▥' }}</strong
@@ -78,6 +83,12 @@
           · {{ maskPhone(preview.patient.phone) }}</p
         >
         <ElForm class="xz-formgrid mt-3" label-position="top">
+          <ElFormItem v-if="patientId" label="处方编号" required>
+            <ElInput v-model.trim="number" maxlength="60" />
+          </ElFormItem>
+          <ElFormItem v-if="patientId" label="诊断">
+            <ElInput v-model="details.diagnosis" maxlength="200" />
+          </ElFormItem>
           <ElFormItem label="开方医院"
             ><ElInput v-model="details.facility" maxlength="100"
           /></ElFormItem>
@@ -95,12 +106,29 @@
             ><ElInput v-model="details.prescriber" maxlength="50"
           /></ElFormItem>
         </ElForm>
-        <small>已带入患者资料，可在下一步修改。补拍包装或条码可继续添加药品。</small>
+        <small v-if="!patientId"
+          >已带入患者资料，可在下一步修改。补拍包装或条码可继续添加药品。</small
+        >
       </div>
     </div>
+    <ElForm
+      v-if="patientId && !preview && meds.length"
+      class="xz-formgrid mt-3"
+      label-position="top"
+    >
+      <ElFormItem label="处方编号" required>
+        <ElInput v-model.trim="number" maxlength="60" placeholder="请输入处方编号" />
+      </ElFormItem>
+      <ElFormItem label="开方日期" required>
+        <ElDatePicker v-model="details.issued" value-format="YYYY-MM-DD" :clearable="false" />
+      </ElFormItem>
+    </ElForm>
     <div v-if="meds.length" class="med-summary">
       <div class="xz-split"
-        ><b>已添加药品 · {{ meds.length }} 种</b><small>剂量与时间可在用药方案中调整</small></div
+        ><b>已添加药品 · {{ meds.length }} 种</b
+        ><small>{{
+          patientId ? '下一步可调整用法与提醒' : '剂量与时间可在用药方案中调整'
+        }}</small></div
       >
       <div class="xz-split xz-record" v-for="(m, i) in meds" :key="i">
         <div
@@ -108,7 +136,11 @@
           <small>{{ [m.pack, m.maker].filter(Boolean).join(' · ') }}</small></div
         >
         <div class="xz-line">
-          <span class="xz-muted">{{
+          <span v-if="patientId && !m.dose" class="xz-muted">每次</span>
+          <div v-if="patientId && !m.dose" class="manual-dose">
+            <MedicineAmount v-model="m.amount" v-model:unit="m.unit" label="单次剂量" :min="0.01" />
+          </div>
+          <span v-else class="xz-muted">{{
             m.amount ? m.amount + ' ' + m.unit + ' · 每日 ' + m.slots.length + ' 次' : '待设置用法'
           }}</span>
           <ElButton link type="primary" @click="pickAt = i">更换</ElButton>
@@ -138,6 +170,7 @@
   import { Camera, Upload, Search } from '@element-plus/icons-vue'
   import { recognizeIntake, type IntakeRecognition, type RxDetails, type Product } from '../api'
   import MedicationPicker from './MedicationPicker.vue'
+  import MedicineAmount from './MedicineAmount.vue'
   import { ElMessage } from 'element-plus'
   import { productEntry, prescriptionEntries, type Entry } from '../planning'
   import { maskPhone, useCare, drugKey } from '../model'
@@ -146,12 +179,14 @@
   const props = defineProps<{
     preview?: IntakeRecognition & { image?: string }
     routine: string[]
+    patientId?: number
   }>()
   const emit = defineEmits<{
     read: [value: IntakeRecognition & { image?: string; source: string }]
     clear: []
   }>()
   const details = defineModel<RxDetails>('details', { required: true })
+  const number = defineModel<string>('number')
   const reading = defineModel<boolean>('reading', { required: true })
 
   const { state } = useCare()
@@ -210,6 +245,7 @@
       }
       const result = await recognizeIntake({
         type: 'image/jpeg',
+        patientId: props.patientId,
         image,
         kind: kind.value,
         used: meds.value.map((m) => m.name)
@@ -237,6 +273,9 @@
   }
   .med-summary {
     margin-top: 16px;
+  }
+  .manual-dose {
+    width: 160px;
   }
   .rx-start:not(.with-image) {
     display: flex;
@@ -287,6 +326,19 @@
     margin-top: 6px;
     flex-wrap: wrap;
     justify-content: center;
+  }
+  .intake-capture.compact {
+    min-height: 0;
+    padding: 16px;
+  }
+  .compact .sheet-wrapper,
+  .compact h2,
+  .compact p,
+  .compact small {
+    display: none;
+  }
+  .compact .xz-line {
+    margin-top: 0;
   }
   .sheet-wrapper {
     position: relative;

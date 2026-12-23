@@ -26,10 +26,10 @@
   import PatientPane from '../modules/PatientPane.vue'
   import PlanWorkspace from './PlanWorkspace.vue'
   defineOptions({ name: 'CarePlans' })
-  const { state, tasksFor, schedules } = useCarePage()
+  const { state, tasksFor, latestPlan } = useCarePage()
   const route = useRoute()
   function summary(id: number) {
-    const meds = schedules(id)[0]?.meds || []
+    const meds = latestPlan(id)?.meds || []
     return { count: meds.length, points: new Set(meds.flatMap((m) => m.times)).size }
   }
   function next(id: number) {

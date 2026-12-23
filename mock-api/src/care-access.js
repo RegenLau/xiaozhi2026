@@ -389,7 +389,11 @@ export function setupPreview(app, state, routeMenuTree) {
       if (path.includes('/import/') || (path === '/care/plans/manage' && body.action !== 'stop'))
         return deny()
       if (path === '/care/patients/manage' && body.action === 'routine' && !has(803)) return deny()
-      if (path === '/care/patients/recognize' && !has(803)) return deny()
+      if (
+        ['/care/patients/recognize', '/care/patients/prescriptions/save'].includes(path) &&
+        !has(803)
+      )
+        return deny()
       if (
         path === '/care/patients/intake/save' &&
         (body.id ||

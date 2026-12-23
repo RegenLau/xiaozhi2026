@@ -43,7 +43,12 @@
         return {
           key: plan.id + '-' + drugKey(med),
           med,
-          start: start > state.value.today ? start + ' 起' : '',
+          start:
+            plan.end === state.value.today
+              ? '仅今天'
+              : start > state.value.today
+                ? start + ' 起'
+                : '',
           slots: med.slots ?? med.times.map((time) => ({ time, anchor: -1, offset: 0 }))
         }
       })

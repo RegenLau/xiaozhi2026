@@ -116,7 +116,7 @@ test('拍摄处方建档、绑定音箱与用药方案一起保存，校验不�
   await req('patients/recognize', { example: true }, 'POST', 403)
   await req('patients/intake/save', input, 'POST', 403)
 })
-test('手动无设备建档，小智禁止对已有档案追加处方，旧接口保留身份和重复校验', async (t) => {
+test('手动无设备建档，建档入口不允许覆盖已有患者，旧接口保留身份和重复校验', async (t) => {
   const { c, req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
   const fields = { ...c.examples.patient, devices: [], primary: 0, rx: '', history: '示例病史' }
   const { savedId: id } = await req('patients/intake/save', fields, 'POST')
@@ -1629,7 +1629,7 @@ test('小智原路径按角色过滤，扫码轮询不提前建档，取消后�
   await req('devices/bind-code', input, 'POST', 403)
 })
 
-test('多次识别药品，小智禁止追加处方，旧接口保留已执行记录并支持跨月提醒', async (t) => {
+test('多次识别药品，建档接口拒绝已有患者，旧接口保留已执行记录并支持跨月提醒', async (t) => {
   const { req, c, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
   const p = c.patients[0]
   const old = c.plans.find((v) => v.patientId === p.id)
@@ -1803,4 +1803,152 @@ test('按音箱分页读取记忆，按节点清除单条，串设备和重复�
   assert.equal(after.total, first.total - 1)
   assert.deepEqual(after.items, second.items)
   assert.equal((await xz('list', { mac_address: other.mac })).total, other.memories.length)
+})
+
+async function followUpInput(req, patientId) {
+  const image = 'data:image/jpeg;base64,/9j/2Q=='
+  const r = await req(
+    'patients/recognize',
+    { patientId, type: 'image/jpeg', image, kind: 'prescription' },
+    'POST'
+  )
+  return {
+    patientId,
+    rx: r.patient.rx,
+    evidence: {
+      source: '上传处方',
+      image,
+      recognized: { patient: r.patient, details: r.details },
+      details: r.details,
+      original: r.meds,
+      items: r.meds
+    }
+  }
+}
+
+test('复诊仅存处方不改变原方案和设备，次日启用同一记录，不重复登记或改写识别内容', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_PHARMACIST')
+  const input = await followUpInput(req, 1)
+  const save = (body, expected) => req('patients/prescriptions/save', body, 'POST', expected)
+  const stored = await save(input)
+  assert.deepEqual(stored.plans, c.plans)
+  assert.deepEqual(stored.tasks, c.tasks)
+  assert.deepEqual(stored.devices, c.devices)
+  assert.deepEqual(stored.patients, c.patients)
+  assert.equal(stored.prescriptions[0].storedOnly, true)
+  assert.deepEqual(stored.prescriptions.slice(1), c.prescriptions)
+  await save(input, 422)
+  const { patientId, rx } = input
+  const original = c.plans.find((p) => p.patientId === patientId)
+  const tomorrow = shiftDay(c.today, 1)
+  const plan = {
+    id: original.id,
+    start: tomorrow,
+    end: '',
+    meds: [{ ...original.meds[0], dose: '2 片' }, input.evidence.items[1]]
+  }
+  await save({ patientId: 2, rx, plan: { ...plan, id: 2 } }, 422)
+  await save({ patientId, rx, plan, revision: c.revision }, 422)
+  const updated = await save({ patientId, rx, plan })
+  assert.equal(updated.prescriptions.length, stored.prescriptions.length)
+  assert.equal(updated.prescriptions[0].storedOnly, false)
+  assert.deepEqual(updated.prescriptions[0].evidence, input.evidence)
+  assert.deepEqual(updated.tasks, c.tasks)
+  const next = await req('overview?date=' + tomorrow)
+  const active = next.plans.filter(
+    (p) => p.patientId === patientId && p.start <= tomorrow && p.end >= tomorrow
+  )
+  assert.equal(active.length, 1)
+  assert.equal(active[0].rx, rx)
+  const rows = next.tasks.filter((r) => r.patientId === patientId)
+  assert.deepEqual(
+    rows.map((r) => r.dose),
+    ['2 片', '2 片', '2 片', '1 片']
+  )
+  await save({ patientId, rx, plan: { ...plan, id: active[0].id } }, 422)
+  assert.equal((await req('overview')).revision, updated.revision)
+})
+
+test('复诊当天更新保留已执行任务和单次调整，患者不匹配、用药冲突或过期提交不写入', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+  const save = (body, expected) => req('patients/prescriptions/save', body, 'POST', expected)
+  const input = await followUpInput(req, 1)
+  const original = c.plans.find((p) => p.patientId === 1)
+  const med = original.meds[0]
+  const task = c.tasks.find((v) => v.patientId === 1 && v.status === '待提醒')
+  const prior = await req('tasks/daily', {
+    patientId: 1,
+    date: c.today,
+    items: [{ id: task.id, time: '13:00', dose: '1.5 片' }]
+  })
+  const bad = structuredClone(input)
+  bad.evidence.recognized.patient.name = c.patients[1].name
+  await save(bad, 422)
+  const plan = {
+    id: original.id,
+    start: c.today,
+    end: original.end,
+    meds: [{ ...med, dose: '2 片' }, input.evidence.items[1]]
+  }
+  await save({ ...input, plan: { ...plan, id: 2 } }, 422)
+  await save({ ...input, plan: { ...plan, meds: [med, med] } }, 422)
+  await save(
+    {
+      ...input,
+      plan: { ...plan, meds: [med, { ...input.evidence.items[1], times: ['13:00', '13:00'] }] }
+    },
+    422
+  )
+  const before = await req('overview')
+  assert.equal(before.revision, prior.revision)
+  assert.deepEqual(before.prescriptions, prior.prescriptions)
+  assert.deepEqual(before.plans, prior.plans)
+  const updated = await save({ ...input, plan })
+  const tasks = updated.tasks.filter((v) => v.patientId === 1)
+  assert.deepEqual(
+    tasks[0],
+    prior.tasks.find((v) => v.patientId === 1)
+  )
+  assert.deepEqual(
+    tasks.slice(1).map((v) => [v.time, v.dose]),
+    [
+      ['13:00', '1.5 片'],
+      ['18:00', '2 片'],
+      ['19:00', '1 片']
+    ]
+  )
+  assert.equal(updated.patients.length, c.patients.length)
+  assert.deepEqual(updated.devices, c.devices)
+  assert.deepEqual(updated.prescriptions[0].evidence, input.evidence)
+  await save({ ...input, plan, revision: prior.revision }, 422)
+  const final = await req('overview')
+  assert.equal(final.revision, updated.revision)
+  assert.equal(final.prescriptions.length, c.prescriptions.length + 1)
+})
+
+test('已有患者无设备和方案可直接录方，限制患者范围并同时检查患者和方案权限', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const input = await followUpInput(req, 11)
+  const plan = { start: c.today, end: '', meds: input.evidence.items }
+  const saved = await req('patients/prescriptions/save', { ...input, plan }, 'POST')
+  assert.equal(saved.plans.find((p) => p.patientId === 11).sync, '无设备')
+  assert.equal(saved.tasks.filter((v) => v.patientId === 11).length, 2)
+  assert.deepEqual(saved.devices, c.devices)
+  const other = await followUpInput(req, 2)
+  await req('/core/role/dataPermission', { id: 801, care_scope: '本人管理' }, 'POST')
+  await switchTo('R_PHARMACIST')
+  await req('patients/prescriptions/save', { ...other, id: 1 }, 'POST', 422)
+  await switchTo('R_CARE_ADMIN')
+  const { menus } = await req('/core/role/getMenuByRole?id=801')
+  for (const removed of [802, 803]) {
+    await req(
+      '/core/role/menuPermission',
+      { id: 801, menu_ids: menus.map((m) => m.id).filter((id) => id !== removed) },
+      'POST'
+    )
+    await switchTo('R_PHARMACIST')
+    await req('patients/prescriptions/save', input, 'POST', 403)
+    await switchTo('R_CARE_ADMIN')
+  }
+  assert.equal((await req('overview')).prescriptions.length, c.prescriptions.length + 1)
 })

@@ -31,6 +31,9 @@
         <ElEmpty v-if="!rows.length" description="当天暂无提醒" :image-size="76" />
       </template>
       <template v-else>
+        <span v-if="plan && plan.start > state.today" class="xz-tag blue"
+          >{{ plan.start }} 生效，今日计划不变</span
+        >
         <div v-for="m in plan?.meds" :key="m.name + m.spec" class="xz-split xz-record">
           <div
             ><b>{{ m.name }}</b
@@ -70,7 +73,7 @@
   import ScheduleDate from './ScheduleDate.vue'
   import DayTrend from './DayTrend.vue'
   const props = defineProps<{ p: Person }>()
-  const { state, tasksFor, schedules, go } = useCare()
+  const { state, tasksFor, latestPlan, go } = useCare()
   const route = useRoute()
   const router = useRouter()
   const view = computed({
@@ -86,7 +89,7 @@
         }
       })
   })
-  const plan = computed(() => schedules(props.p.id)[0])
+  const plan = computed(() => latestPlan(props.p.id))
   const rows = computed(() => tasksFor(props.p.id))
 </script>
 <style scoped>

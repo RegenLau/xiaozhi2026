@@ -14,34 +14,55 @@
     <template #header="{ titleId, titleClass }">
       <div class="rx-header">
         <span :id="titleId" :class="titleClass">{{ title }}</span>
-        <div class="pager" v-if="multiple">
-          <ElButton
-            :icon="ArrowLeft"
-            :disabled="position === 0"
-            title="上一张"
-            aria-label="上一张处方"
-            @click="move(-1)"
-          />
-          <span aria-live="polite">{{ position + 1 }} / {{ records.length }}</span>
-          <ElButton
-            :icon="ArrowRight"
-            :disabled="position === records.length - 1"
-            title="下一张"
-            aria-label="下一张处方"
-            @click="move(1)"
-          />
+        <div class="pager">
+          <template v-if="multiple">
+            <ElButton
+              :icon="ArrowLeft"
+              :disabled="position === 0"
+              title="上一张"
+              aria-label="上一张处方"
+              @click="move(-1)"
+            />
+            <span aria-live="polite">{{ position + 1 }} / {{ records.length }}</span>
+            <ElButton
+              :icon="ArrowRight"
+              :disabled="position === records.length - 1"
+              title="下一张"
+              aria-label="下一张处方"
+              @click="move(1)"
+            />
+          </template>
+          <ElButton v-if="editable" class="add" :icon="Plus" type="primary" @click="start()"
+            >新增处方</ElButton
+          >
         </div>
       </div>
     </template>
-    <div class="xz-body rx-detail" :key="record?.number">
+    <ElEmpty v-if="toolbar && !record" description="暂无处方记录" :image-size="86" />
+    <div v-else class="xz-body rx-detail" :key="record?.number">
       <div v-if="record" class="rx-meta">
         <b>{{ record.number }}</b>
-        <span v-if="multiple && record.number === person(id)?.rx" class="xz-tag blue"
-          >当前处方</span
+        <span
+          v-if="prescriptionStatus(record)"
+          class="xz-tag"
+          :class="record.storedOnly ? 'gray' : 'blue'"
+          >{{ prescriptionStatus(record) }}</span
         >
         <span>{{ displayLabel(record.source) }}</span>
         <span>{{ record.actor }} · {{ record.at }}</span>
+        <ElButton
+          v-if="editable && record.storedOnly"
+          class="apply"
+          type="primary"
+          link
+          :disabled="draft"
+          @click="start(record)"
+          >用于调整方案</ElButton
+        >
       </div>
+      <p v-if="draft && record?.storedOnly" class="xz-warn"
+        >请先保存或放弃整体方案的修改，再使用这张处方。</p
+      >
       <p v-if="record?.memo" class="xz-hint">{{ record.memo }}</p>
       <div class="rx-layout-detail">
         <section>
@@ -75,7 +96,12 @@
           </div>
         </section>
         <section>
-          <h2 class="rx-title">识别结果</h2>
+          <div class="xz-split rx-title">
+            <h2>{{ recorded || evidence?.source === '手动录入' ? '录入信息' : '识别结果' }}</h2>
+            <ElButton v-if="corrected" link type="primary" @click="original = !original">
+              {{ original ? '查看录入信息' : '查看原始识别' }}
+            </ElButton>
+          </div>
           <ElEmpty v-if="!evidence" description="本次处方没有识别记录" :image-size="80" />
           <template v-else>
             <dl class="xz-facts rx-facts" v-if="identity || details">
@@ -103,8 +129,8 @@
                 ><dd>{{ displayLabel(details.diagnosis) || '—' }}</dd>
               </template>
             </dl>
-            <h3 class="rx-drugs">处方药品 · {{ evidence.original.length }} 种</h3>
-            <div v-for="(m, i) in evidence.original" :key="i" class="drug-row">
+            <h3 class="rx-drugs">处方药品 · {{ drugs.length }} 种</h3>
+            <div v-for="(m, i) in drugs" :key="i" class="drug-row">
               <div class="xz-split">
                 <b>{{ m.name }}</b>
                 <span v-if="m.quantity">{{ m.quantity }} {{ m.quantityUnit }}</span>
@@ -112,7 +138,8 @@
               <small v-if="m.spec || m.pack || m.maker">{{
                 [m.spec, m.pack, displayLabel(m.maker)].filter(Boolean).join(' · ')
               }}</small>
-              <p>{{
+              <p v-if="!m.dose">用法用量未填写</p>
+              <p v-else>{{
                 [
                   m.dose && '每次 ' + m.dose,
                   m.times.length ? '每日 ' + m.times.length + ' 次' : '',
@@ -121,22 +148,42 @@
                   .filter(Boolean)
                   .join(' · ')
               }}</p>
-              <p v-if="m.times.length">{{ m.times.join('、') }}</p>
+              <p v-if="m.dose && m.times.length">{{ m.times.join('、') }}</p>
             </div>
           </template>
         </section>
       </div>
     </div>
   </ElDialog>
+  <PrescriptionIntake
+    v-if="intake && patient"
+    :patient="patient"
+    :record="intake.record"
+    :draft="draft"
+    @saved="saved"
+    @close="finish"
+  />
 </template>
 <script setup lang="ts">
-  import { ArrowLeft, ArrowRight, ZoomIn } from '@element-plus/icons-vue'
+  import { ArrowLeft, ArrowRight, ZoomIn, Plus } from '@element-plus/icons-vue'
   import type { ImageInstance } from 'element-plus'
   import { displayLabel } from '../services'
-  import { useCare, maskPhone } from '../model'
-  import type { Plan } from '../api'
-  const props = defineProps<{ id: number; number?: string; plan?: Plan; toolbar?: boolean }>()
-  const { prescriptionsFor, person } = useCare()
+  import { useCare, maskPhone, drugKey } from '../model'
+  import type { Medicine, Plan, Prescription } from '../api'
+  import PrescriptionIntake from './PrescriptionIntake.vue'
+  const props = defineProps<{
+    id: number
+    number?: string
+    plan?: Plan
+    toolbar?: boolean
+    draft?: boolean
+  }>()
+  const { prescriptionsFor, prescriptionStatus, person, can } = useCare()
+  const patient = computed(() => person(props.id))
+  const editable = computed(
+    () => props.toolbar && can(802) && can(803) && patient.value && !patient.value.archived
+  )
+  const intake = ref<{ record?: Prescription }>()
   const title = computed(() =>
     props.toolbar ? '处方记录' : props.number ? '处方详情' : '处方识别记录'
   )
@@ -145,6 +192,10 @@
   const imageFailed = ref(false)
   const zoomed = ref(false)
   const selected = ref<string>()
+  const original = ref(false)
+  watch([open, selected], () => {
+    original.value = false
+  })
   const records = computed(() => prescriptionsFor(props.id))
   const position = computed(() => records.value.findIndex((r) => r.number === selected.value))
   const record = computed(() => records.value[position.value])
@@ -153,6 +204,19 @@
     selected.value = props.number
     imageFailed.value = false
     open.value = true
+  }
+  function start(record?: Prescription) {
+    open.value = false
+    intake.value = { record }
+  }
+  function saved(number: string, applied: boolean) {
+    selected.value = number
+    if (applied) intake.value = undefined
+  }
+  function finish() {
+    if (intake.value) open.value = true
+    intake.value = undefined
+    imageFailed.value = false
   }
   function move(direction: number) {
     const next = records.value[position.value + direction]
@@ -180,7 +244,31 @@
     return undefined
   })
   const identity = computed(() => evidence.value?.recognized?.patient)
-  const details = computed(() => evidence.value?.recognized?.details ?? evidence.value?.details)
+  const corrected = computed(() => {
+    const data = evidence.value
+    if (record.value?.storedOnly === undefined || !data?.recognized || !data.items) return false
+    const fields = (m: Medicine) => [
+      drugKey(m),
+      m.dose,
+      m.guide,
+      m.times,
+      m.quantity,
+      m.quantityUnit
+    ]
+    return (
+      JSON.stringify(data.items.map(fields)) !== JSON.stringify(data.original.map(fields)) ||
+      JSON.stringify(data.details) !== JSON.stringify(data.recognized.details)
+    )
+  })
+  const recorded = computed(() => corrected.value && !original.value)
+  const drugs = computed(
+    () => (recorded.value ? evidence.value?.items : evidence.value?.original) ?? []
+  )
+  const details = computed(() =>
+    recorded.value
+      ? evidence.value?.details
+      : (evidence.value?.recognized?.details ?? evidence.value?.details)
+  )
 </script>
 <style scoped>
   .rx-header,
@@ -200,10 +288,16 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
-  .pager .el-button {
+  .pager .el-button:not(.add) {
     padding: 0;
     width: 32px;
     height: 32px;
+  }
+  .pager .add {
+    padding-inline: 14px;
+  }
+  .rx-meta .apply {
+    margin-left: auto;
   }
   .rx-detail {
     max-height: calc(90dvh - 85px);

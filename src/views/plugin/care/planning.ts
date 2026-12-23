@@ -1,4 +1,5 @@
 import type { Medicine, Slot, Product } from './api'
+import { slotTime } from './model'
 export type Entry = Medicine & { amount: number | undefined; unit: string; slots: Slot[] }
 export function entry(m: Medicine): Entry {
   return {
@@ -14,6 +15,20 @@ export function entry(m: Medicine): Entry {
 }
 export function prescriptionEntries(meds: Medicine[], startDate: string): Entry[] {
   return meds.map((m) => ({ ...entry(m), startDate }))
+}
+export function arrangeByRoutine(slots: Slot[], routine: string[]) {
+  slots.forEach((s, i) => {
+    if (i > 3) return
+    const anchor = slots.length === 2 && i === 1 ? 2 : i
+    s.anchor =
+      s.guide === '睡前'
+        ? 3
+        : ['餐前', '餐后', '随餐'].includes(s.guide)
+          ? Math.min(2, anchor)
+          : anchor
+    s.offset = s.guide === '餐前' ? -30 : s.guide === '餐后' ? 30 : 0
+    s.time = slotTime(routine, s)
+  })
 }
 export function productEntry(p: Product, routine: string[]): Entry {
   return {

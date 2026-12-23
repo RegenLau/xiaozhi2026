@@ -18,9 +18,10 @@
     </div>
     <div class="xz-line plan-actions" v-if="mode === 'plan'">
       <PrescriptionLink
-        v-if="can(802) && firstRecord"
+        v-if="can(802)"
         :id="patient.id"
-        :number="firstRecord.number"
+        :number="firstRecord?.number"
+        :draft="dirty"
         toolbar
         >处方记录</PrescriptionLink
       >
@@ -116,7 +117,17 @@
           ><small>最近调整</small><b>{{ current?.updated?.slice(5, 16) || '—' }}</b></div
         >
       </div>
-      <div v-if="available.length || (can(805) && !patient.primary)" class="xz-line overall">
+      <div
+        v-if="
+          available.length ||
+          (can(805) && !patient.primary) ||
+          (current && current.start > state.today)
+        "
+        class="xz-line overall"
+      >
+        <span v-if="current && current.start > state.today" class="xz-tag blue">
+          {{ current.start }} 生效，今日计划不变
+        </span>
         <ElButton v-if="available.length" type="primary" link @click="fillPrescription">
           从当前处方带入 {{ available.length }} 种药品
         </ElButton>
@@ -174,14 +185,14 @@
   import MedicineAmount from '../modules/MedicineAmount.vue'
   import PrescriptionLink from '../modules/PrescriptionLink.vue'
   const props = defineProps<{ patient: Person }>()
-  const { state, ui, can, tasksFor, schedules, prescriptionsFor, primary, busy, save } = useCare()
+  const { state, ui, can, tasksFor, latestPlan, prescriptionsFor, primary, busy, save } = useCare()
   const speaker = computed(() => primary(props.patient.id))
   const route = useRoute(),
     router = useRouter()
   const mode = computed(() =>
     ['plan', 'overall'].includes(String(route.query.mode)) ? 'plan' : 'day'
   )
-  const current = computed(() => schedules(props.patient.id)[0])
+  const current = computed(() => latestPlan(props.patient.id))
   const records = computed(() => prescriptionsFor(props.patient.id))
   const prescription = computed(() => records.value.find((r) => r.number === props.patient.rx))
   const firstRecord = computed(
@@ -234,8 +245,8 @@
     const v = current.value
     period.value = {
       title: v?.title || '日常用药计划',
-      start: state.value.today,
-      end: ''
+      start: v && v.start > state.value.today ? v.start : state.value.today,
+      end: v?.end || ''
     }
     meds.value = v?.meds.map((m) => ({ ...entry(m), startDate: m.startDate || v.start })) || []
     initial.value = signature.value
