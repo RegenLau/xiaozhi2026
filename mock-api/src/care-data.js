@@ -282,6 +282,79 @@ export function createCareState() {
   }
 }
 
+// 预置病例只有初始化时生成一次处方样张。后续编辑档案、作息或用药都不会重绘处方。
+export function initialPrescriptions(patient, plan) {
+  const dates = [{ number: patient.rx, issued: patient.created }]
+  if (patient.id === 1) {
+    dates.push(
+      { number: 'RX-610135', issued: shiftDay(patient.created, -28) },
+      { number: 'RX-604862', issued: shiftDay(patient.created, -56) }
+    )
+  }
+  return dates.map(({ number, issued }) => ({
+    patientId: patient.id,
+    number,
+    source: patient.source,
+    at: issued + ' 09:00',
+    actor: patient.pharmacist,
+    evidence: plan ? prescriptionSheet(patient, plan, number, issued) : undefined
+  }))
+}
+function prescriptionSheet(patient, plan, rx, issued) {
+  const { name, gender, age, phone, diagnosis } = patient
+  const details = {
+    facility: '江宁路社区卫生服务中心',
+    department: '全科门诊',
+    prescriber: '李文华',
+    issued,
+    diagnosis
+  }
+  const original = plan.meds.map(
+    ({ name, spec, pack, maker, dose, guide, quantity, quantityUnit, times }) => ({
+      name,
+      spec,
+      pack,
+      maker,
+      dose,
+      guide,
+      quantity,
+      quantityUnit,
+      times: [...times]
+    })
+  )
+  const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1020" viewBox="0 0 900 1020">
+    <rect width="900" height="1020" fill="#fffefb"/>
+    <g font-family="PingFang SC, Microsoft YaHei, sans-serif" fill="#293444" font-size="27">
+      <text x="450" y="90" text-anchor="middle" font-size="37" font-weight="600">${details.facility}</text>
+      <text x="450" y="157" text-anchor="middle" font-size="42" letter-spacing="12">门诊处方笺</text>
+      <text x="66" y="234">处方编号&#x3000;${rx}</text><text x="834" y="234" text-anchor="end">开方日期&#x3000;${issued}</text>
+      <path stroke="#536173" stroke-width="2" d="M66 260H834 M66 405H834 M66 824H834"/>
+      <text x="66" y="312">姓名&#x3000;${name}</text><text x="310" y="312">${gender}&#x3000;${age} 岁</text>
+      <text x="834" y="312" text-anchor="end">科室&#x3000;${details.department}</text>
+      <text x="66" y="372">临床诊断&#x3000;${diagnosis}</text>
+      <text x="66" y="479" font-family="serif" font-weight="bold" font-size="48">Rp.</text>
+      ${original
+        .map(
+          (m, i) => `<g transform="translate(0 ${i * 130})">
+        <text x="80" y="548" font-size="32">${i + 1}.&#x3000;${m.name}&#x3000;${m.spec}</text>
+        <text x="826" y="548" text-anchor="end">${m.quantity} ${m.quantityUnit}</text>
+        <text x="140" y="602">每次 ${m.dose}&#x3000;每日 ${m.times.length} 次&#x3000;${m.guide}</text>
+      </g>`
+        )
+        .join('')}
+      <text x="66" y="884">开方医生&#x3000;${details.prescriber}</text>
+      <text x="450" y="963" text-anchor="middle" fill="#738093" font-size="23">仅供查阅，不作取药凭证</text>
+    </g>
+  </svg>`
+  return {
+    image: 'data:image/svg+xml;base64,' + Buffer.from(sheet).toString('base64'),
+    source: patient.source,
+    recognized: { patient: { name, gender, age, phone, rx }, details },
+    details,
+    original
+  }
+}
+
 export function intakeExample(c, patient) {
   const example = scanExamples(c)
   const { name, age, phone, gender } = patient || example.patient

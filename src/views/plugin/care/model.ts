@@ -233,6 +233,10 @@ export function useCarePage() {
     state.value.plans
       .filter((p) => p.patientId === id && p.end >= state.value.today)
       .sort((a, b) => a.start.localeCompare(b.start))
+  const prescriptionsFor = (id: number) =>
+    state.value.prescriptions
+      .filter((r) => r.patientId === id)
+      .sort((a, b) => b.at.localeCompare(a.at))
   const tasksFor = (id: number) => state.value.tasks.filter((t) => t.patientId === id)
   const primary = (id: number) => device(person(id)?.primary || 0)
   function showPatient(id: number, tab = '档案') {
@@ -300,7 +304,7 @@ export function useCarePage() {
       p.focus ? '已取消重点关注' : '已标记为重点关注'
     )
   }
-  function profile(id: number, section = '患者概览') {
+  function profile(id: number, section = '基本档案') {
     ui.drawer = false
     ui.service = ''
     return go('patients', { profile: id, section })
@@ -390,6 +394,7 @@ export function useCarePage() {
     primary,
     linked,
     schedules,
+    prescriptionsFor,
     tasksFor,
     showPatient,
     editPatient,

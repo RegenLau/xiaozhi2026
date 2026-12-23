@@ -175,6 +175,7 @@ export type RxDetails = {
 }
 export type Evidence = {
   image?: string
+  recognized?: Pick<IntakeRecognition, 'patient' | 'details'>
   original: Medicine[]
   items?: Medicine[]
   source: string

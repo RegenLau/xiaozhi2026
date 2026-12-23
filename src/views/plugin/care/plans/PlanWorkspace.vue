@@ -16,7 +16,14 @@
         保存今日调整{{ changes.length ? '（' + changes.length + '）' : '' }}
       </ElButton>
     </div>
-    <div class="xz-line" v-if="mode === 'plan'">
+    <div class="xz-line plan-actions" v-if="mode === 'plan'">
+      <PrescriptionLink
+        v-if="can(802) && firstRecord"
+        :id="patient.id"
+        :number="firstRecord.number"
+        toolbar
+        >处方记录</PrescriptionLink
+      >
       <ElButton v-if="can(802)" :disabled="dirty" @click="ui.routineId = patient.id"
         >调整作息</ElButton
       >
@@ -109,21 +116,13 @@
           ><small>最近调整</small><b>{{ current?.updated?.slice(5, 16) || '—' }}</b></div
         >
       </div>
-      <div v-if="prescription || (can(805) && !patient.primary)" class="xz-split overall">
-        <div class="xz-line flex-wrap">
-          <template v-if="prescription">
-            <span>处方 {{ prescription.number }}</span>
-            <PrescriptionLink :id="patient.id" :number="prescription.number" />
-            <ElButton v-if="available.length" type="primary" link @click="fillPrescription"
-              >从处方带入
-              {{ available.length }}
-              种药品</ElButton
-            >
-          </template>
-          <span v-if="can(805) && !patient.primary" class="xz-warn"
-            >未绑定音箱，保存后暂不发送提醒</span
-          >
-        </div>
+      <div v-if="available.length || (can(805) && !patient.primary)" class="xz-line overall">
+        <ElButton v-if="available.length" type="primary" link @click="fillPrescription">
+          从当前处方带入 {{ available.length }} 种药品
+        </ElButton>
+        <span v-if="can(805) && !patient.primary" class="xz-warn"
+          >未绑定音箱，保存后暂不发送提醒</span
+        >
       </div>
       <IntakePlan
         :empty-text="!current && available.length ? '从上方处方带入药品，或手动添加' : undefined"
@@ -144,13 +143,17 @@
         <ElFormItem label="今日提醒时间"
           ><ElTimePicker
             v-model="draft.time"
+            style="width: 100%"
             :clearable="false"
             value-format="HH:mm"
             format="HH:mm"
         /></ElFormItem>
-        <ElFormItem label="本次剂量"
-          ><ElInput v-model.trim="draft.dose" maxlength="30"
-        /></ElFormItem>
+        <ElFormItem label="本次剂量">
+          <MedicineAmount v-model="draft.amount" v-model:unit="draft.unit" label="本次剂量" />
+          <small v-if="draft.unparsedDose"
+            >原剂量为「{{ draft.unparsedDose }}」，请核对后填写。</small
+          >
+        </ElFormItem>
       </ElForm>
       <small>仅调整今天这一次，整体方案保持不变。</small>
     </div>
@@ -168,9 +171,10 @@
   import type { Person, Task } from '../api'
   import ScheduleDate from '../modules/ScheduleDate.vue'
   import IntakePlan from '../modules/IntakePlan.vue'
+  import MedicineAmount from '../modules/MedicineAmount.vue'
   import PrescriptionLink from '../modules/PrescriptionLink.vue'
   const props = defineProps<{ patient: Person }>()
-  const { state, ui, can, tasksFor, schedules, primary, busy, save } = useCare()
+  const { state, ui, can, tasksFor, schedules, prescriptionsFor, primary, busy, save } = useCare()
   const speaker = computed(() => primary(props.patient.id))
   const route = useRoute(),
     router = useRouter()
@@ -178,17 +182,17 @@
     ['plan', 'overall'].includes(String(route.query.mode)) ? 'plan' : 'day'
   )
   const current = computed(() => schedules(props.patient.id)[0])
-  const prescription = computed(() =>
-    state.value.prescriptions.find(
-      (r) =>
-        r.patientId === props.patient.id &&
-        r.number === props.patient.rx &&
-        (r.evidence?.items ?? r.evidence?.original)?.length
-    )
+  const records = computed(() => prescriptionsFor(props.patient.id))
+  const prescription = computed(() => records.value.find((r) => r.number === props.patient.rx))
+  const firstRecord = computed(
+    () =>
+      records.value.find((r) => r.number === current.value?.rx) ??
+      prescription.value ??
+      records.value[0]
   )
   const drug = ref('')
   const editing = ref(false)
-  const draft = reactive({ id: '', drug: '', time: '', dose: '' })
+  const draft = reactive({ id: '', drug: '', time: '', ...splitDose('') })
   type Adjustment = Pick<Task, 'id' | 'time' | 'dose'>
   const edits = ref<Record<string, Adjustment>>({})
   const changes = computed(() => Object.values(edits.value))
@@ -280,15 +284,30 @@
     reset()
     return true
   })
+  function splitDose(dose: string) {
+    const parts = dose.trim().match(/^(\d+(?:\.\d{1,2})?|\.\d{1,2})\s*([\p{L}]+)?$/u)
+    return {
+      amount: parts ? Number(parts[1]) : undefined,
+      unit: parts?.[2] || '',
+      unparsedDose: parts ? '' : dose
+    }
+  }
   function edit(row: Task) {
-    Object.assign(draft, { id: row.id, drug: row.drug, time: row.time, dose: row.dose })
+    Object.assign(draft, { id: row.id, drug: row.drug, time: row.time, ...splitDose(row.dose) })
     editing.value = true
   }
   function apply() {
-    if (!draft.dose || !(parseFloat(draft.dose) > 0) || draft.time <= state.value.clock)
-      return ElMessage.warning('请填写有效剂量并选择晚于当前时间的提醒时点')
-    const { id, time, dose } = draft
+    const { id, time, amount, unit } = draft
+    if (!time || time <= state.value.clock) return ElMessage.warning('请选择晚于当前时间的提醒时点')
+    if (!amount || !Number.isFinite(amount) || amount <= 0)
+      return ElMessage.warning('请填写大于 0 的本次剂量')
+    if (!unit) return ElMessage.warning('请选择剂量单位')
     const previous = tasksFor(props.patient.id).find((t) => t.id === id)
+    const original = splitDose(previous?.dose || '')
+    const dose =
+      previous && amount === original.amount && unit === original.unit
+        ? previous.dose
+        : `${amount} ${unit}`
     if (previous?.time === time && previous.dose === dose) delete edits.value[id]
     else edits.value[id] = { id, time, dose }
     editing.value = false
@@ -351,6 +370,7 @@
 </script>
 <style scoped>
   .day-actions,
+  .plan-actions,
   .overall {
     flex-wrap: wrap;
     gap: 10px;

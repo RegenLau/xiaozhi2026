@@ -60,24 +60,13 @@
           >当前展示最近 100 条，筛选和导出限于这些记录。</small
         >
         <div ref="timeline" class="timeline">
-          <article v-for="r in visible" :key="r.id">
-            <span
-              :class="[
-                'xz-avatar',
-                r.type === '患者聊天' ? 'v2' : r.type === '未响应' ? 'v3' : 'v1'
-              ]"
-              >{{ r.type === '患者聊天' ? patient.name[0] : '智' }}</span
-            >
-            <div
-              ><div class="xz-line"
-                ><b>{{ r.type }}</b
-                ><span class="xz-muted">{{ r.at.slice(0, 16) }}</span
-                ><span v-if="r.status === '待跟进'" class="xz-tag orange">待关注</span></div
-              >
-              <p>{{ r.text }}</p
-              ><small>{{ [r.source, r.deviceCode].filter(Boolean).join(' · ') }}</small>
-            </div>
-          </article>
+          <ConversationMessage
+            v-for="r in visible"
+            :key="r.id"
+            :record="r"
+            :patient-name="patient.name"
+            detailed
+          />
           <ElEmpty
             v-if="!visible.length"
             :description="all.length ? '没有匹配的对话' : '该患者暂无对话记录'"
@@ -105,6 +94,7 @@
   import { useCarePage, confirmAction, dayShift } from '../model'
   import { exportConversations } from '../api'
   import CareFrame from '../modules/CareFrame.vue'
+  import ConversationMessage from '../modules/ConversationMessage.vue'
   import PatientPane from '../modules/PatientPane.vue'
   defineOptions({ name: 'CareConversations' })
   const { state, can, primary, person, grid } = useCarePage()
@@ -222,17 +212,5 @@
     margin-top: 14px;
     overflow: auto;
     max-height: max(375px, calc(100vh - 433px));
-  }
-  article {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 17px 0;
-    border-bottom: 1px solid var(--xz-line);
-  }
-  article p {
-    margin: 7px 0;
-    line-height: 1.65;
-    overflow-wrap: anywhere;
   }
 </style>

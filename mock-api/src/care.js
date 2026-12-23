@@ -560,15 +560,28 @@ function saveIntake(c, b) {
           ),
         '请检查带入的药品信息'
       )
-    const d = evidence.details
-    check(
+    const validDetails = (d) =>
       d &&
-        dayOk(d.issued) &&
-        [d.facility, d.department, d.prescriber, d.diagnosis].every(
-          (s) => typeof s === 'string' && s.length <= 200
-        ),
-      '请检查处方日期与开方信息'
-    )
+      dayOk(d.issued) &&
+      [d.facility, d.department, d.prescriber, d.diagnosis].every(
+        (s) => typeof s === 'string' && s.length <= 200
+      )
+    check(validDetails(evidence.details), '请检查处方日期与开方信息')
+    if (evidence.recognized !== undefined) {
+      const patient = evidence.recognized?.patient
+      check(
+        patient &&
+          validText(patient.name, 24) &&
+          validText(patient.rx, 60) &&
+          typeof patient.phone === 'string' &&
+          patient.phone.length <= 20 &&
+          typeof patient.gender === 'string' &&
+          patient.gender.length <= 10 &&
+          Number.isInteger(patient.age) &&
+          validDetails(evidence.recognized.details),
+        '处方识别信息格式不正确'
+      )
+    }
   }
   let id = b.id
   if (id) {

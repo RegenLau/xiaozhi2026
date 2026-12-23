@@ -29,19 +29,12 @@
       </div>
       <div>
         <span>单次剂量</span>
-        <div class="amount">
-          <ElInputNumber
-            v-model="item.amount"
-            aria-label="单次剂量"
-            :min="0.01"
-            :precision="2"
-            :controls="false"
-            placeholder="剂量"
-          />
-          <ElSelect v-model="item.unit" aria-label="剂量单位">
-            <ElOption v-for="u in ['片', '粒', '袋', '支', 'ml']" :key="u" :value="u" />
-          </ElSelect>
-        </div>
+        <MedicineAmount
+          v-model="item.amount"
+          v-model:unit="item.unit"
+          label="单次剂量"
+          :min="0.01"
+        />
       </div>
       <div>
         <span>每日频次</span>
@@ -51,18 +44,13 @@
       </div>
       <div>
         <span>药品数量</span>
-        <div class="amount">
-          <ElInputNumber
-            v-model="item.quantity"
-            aria-label="药品数量"
-            :min="1"
-            :controls="false"
-            placeholder="选填"
-          />
-          <ElSelect v-model="item.quantityUnit" aria-label="数量单位">
-            <ElOption v-for="v in ['盒', '瓶', '板', '袋', '支', '片', '粒']" :key="v" :value="v" />
-          </ElSelect>
-        </div>
+        <MedicineAmount
+          v-model="item.quantity"
+          v-model:unit="item.quantityUnit"
+          label="药品数量"
+          :min="1"
+          quantity
+        />
       </div>
     </div>
     <div class="xz-split schedule-caption">
@@ -106,6 +94,7 @@
   import type { Slot } from '../api'
   import type { Entry } from '../planning'
   import { useCare, mealLabels, slotTime } from '../model'
+  import MedicineAmount from './MedicineAmount.vue'
   const props = defineProps<{ routine: string[]; index: number }>()
   const item = defineModel<Entry>({ required: true })
   defineEmits<{ replace: []; remove: [] }>()
@@ -186,8 +175,7 @@
   }
   .med-fields,
   .med-slots,
-  .slot-fields,
-  .amount {
+  .slot-fields {
     display: grid;
     gap: 12px;
   }
@@ -213,26 +201,9 @@
   .med-slot {
     min-width: 0;
   }
-  .amount {
-    grid-template-columns: minmax(0, 1fr) 72px;
-    gap: 0;
-  }
-  .medicine-card :deep(.el-date-editor),
-  .medicine-card :deep(.el-input-number) {
+  .medicine-card :deep(.el-date-editor) {
     width: 100%;
     min-width: 0;
-  }
-  .amount :deep(.el-input__wrapper) {
-    border-radius: var(--el-border-radius-base) 0 0 var(--el-border-radius-base);
-  }
-  .amount :deep(.el-select__wrapper) {
-    border-radius: 0 var(--el-border-radius-base) var(--el-border-radius-base) 0;
-    margin-left: -1px;
-    background: var(--xz-pale);
-  }
-  .amount :deep(.el-input__wrapper.is-focus) {
-    position: relative;
-    z-index: 1;
   }
   .med-slots {
     grid-template-columns: repeat(auto-fit, minmax(207px, 1fr));

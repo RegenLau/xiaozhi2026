@@ -1,3 +1,4 @@
+import { initialPrescriptions } from './care-data.js'
 import { formatDateTime } from './helpers.js'
 import { check, find, validText } from './care-rules.js'
 
@@ -53,14 +54,10 @@ export function initFlow(c) {
     p.dept = p.pharmacist === '林药师' ? 2 : 1
     p.updated = p.created + ' 09:00'
     note(c, p.id, p.firstPharmacist, '建立档案 · ' + p.source, p.updated)
-    if (p.rx)
-      c.prescriptions.push({
-        patientId: p.id,
-        number: p.rx,
-        source: p.source,
-        at: p.updated,
-        actor: p.pharmacist
-      })
+    if (p.rx) {
+      const plan = c.plans.find((v) => v.patientId === p.id)
+      c.prescriptions.push(...initialPrescriptions(p, plan))
+    }
   }
   for (const d of c.devices) {
     d.sn = d.code

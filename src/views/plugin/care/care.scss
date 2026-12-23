@@ -946,19 +946,6 @@ html.dark :is(.xz, .xz-body, .xz-drawer) {
 .profile-name {
   font-size: 20px;
 }
-.profile-metrics {
-  display: grid;
-  grid-template-columns: 1.55fr 1.15fr 1fr 1fr;
-  gap: 10px;
-  border-top: 1px solid var(--xz-line);
-  margin-top: 18px;
-  padding-top: 12px;
-}
-.profile-metrics b {
-  font-size: 15px;
-  line-height: 30px;
-  margin-right: 8px;
-}
 .profile-cols {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -970,7 +957,6 @@ html.dark :is(.xz, .xz-body, .xz-drawer) {
 }
 .profile-content {
   padding-top: 7px;
-  min-height: 420px;
 }
 .profile-content .el-tabs__item {
   height: 50px;
@@ -1244,8 +1230,5 @@ html.dark :is(.xz, .xz-body, .xz-drawer) {
   }
   .xz-alerts button:nth-child(odd) {
     border: 0;
-  }
-  .profile-metrics {
-    grid-template-columns: repeat(2, 1fr);
   }
 }

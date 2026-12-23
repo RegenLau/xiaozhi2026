@@ -65,7 +65,8 @@ test('拍摄处方建档、绑定音箱与用药方案一起保存，校验不�
     checked: true,
     evidence: {
       source: '拍摄处方',
-      details: r.details,
+      details: { ...r.details, department: '已修改科室' },
+      recognized: { patient: r.patient, details: r.details },
       original: r.meds,
       image: 'data:image/jpeg;base64,/9j/2Q=='
     },
@@ -83,6 +84,12 @@ test('拍摄处方建档、绑定音箱与用药方案一起保存，校验不�
   await req(
     'patients/intake/save',
     { ...input, evidence: { ...input.evidence, image: 'invalid' } },
+    'POST',
+    422
+  )
+  await req(
+    'patients/intake/save',
+    { ...input, evidence: { ...input.evidence, recognized: { patient: {}, details: r.details } } },
     'POST',
     422
   )
@@ -862,6 +869,56 @@ test('长期方案草稿沿用绑定音箱，启用时拒绝过期绑定，停�
   assert.equal((await req('plans/index?status=已停用')).total, 1)
   await req('plans/manage', { patientId: 1, id: plan.id, action: 'stop' }, 'PUT', 422)
 })
+test('同一患者的多张处方按编号独立留存，当前方案只关联其中一张', async (t) => {
+  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+  const p = c.patients[0]
+  const rows = c.prescriptions.filter((r) => r.patientId === p.id)
+  assert.equal(rows.length, 3)
+  assert.equal(new Set(rows.map((r) => r.number)).size, rows.length)
+  assert.equal(new Set(rows.map((r) => r.evidence.image)).size, rows.length)
+  for (const row of rows) {
+    const content = Buffer.from(row.evidence.image.split(',')[1], 'base64').toString()
+    assert.equal(row.evidence.recognized.patient.rx, row.number)
+    assert.equal(row.evidence.recognized.patient.name, p.name)
+    assert.ok(
+      content.includes(row.number) && content.includes(row.evidence.recognized.details.issued)
+    )
+    const search = await req('patients/index?keyword=' + row.number)
+    assert.deepEqual(
+      search.data.map((d) => d.id),
+      [p.id]
+    )
+  }
+  assert.equal(c.plans.find((v) => v.patientId === p.id).rx, p.rx)
+  assert.equal(rows[0].number, p.rx)
+})
+test('查看处方使用登记时留存的原图和识别内容，不随患者资料或提醒方案变化', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const patient = c.patients.find((p) => p.id === 4)
+  const prescription = (state) =>
+    state.prescriptions.find((r) => r.patientId === patient.id && r.number === patient.rx)
+  const before = prescription(c).evidence
+  assert.equal(before.recognized.patient.name, patient.name)
+  assert.equal(before.recognized.patient.rx, patient.rx)
+  const sheet = Buffer.from(before.image.split(',')[1], 'base64').toString()
+  assert.ok(
+    sheet.includes(patient.rx) &&
+      sheet.includes(patient.name) &&
+      sheet.includes(before.original[0].name)
+  )
+  await req('patients/update', { ...patient, name: '新档案姓名', diagnosis: '变更后的诊断' })
+  const changed = await req('patients/manage', {
+    id: patient.id,
+    action: 'routine',
+    routine: ['07:50', '12:50', '18:20', '22:10']
+  })
+  assert.deepEqual(prescription(changed).evidence, before)
+  assert.deepEqual(prescription(await req('overview')).evidence, before)
+  const manual = await req('patients/save', { ...c.examples.patient, rx: 'MANUAL-NEW' }, 'POST')
+  assert.equal(manual.prescriptions.find((r) => r.number === 'MANUAL-NEW').evidence, undefined)
+  await switchTo('R_DEVICE')
+  assert.deepEqual((await req('overview')).prescriptions, [])
+})
 test('作息调整联动关联时点且保留既有记录，固定时点不改，错误输入不写入', async (t) => {
   const { req, c } = await startCareServer(t)
   const body = { action: 'routine', id: 4, routine: ['07:45', '12:30', '18:30', '22:00'] }
@@ -1615,7 +1672,13 @@ test('多次识别药品，小智禁止追加处方，旧接口保留已执行�
   const saved = await req('patients/intake/save', payload, 'POST')
   assert.equal(saved.savedId, p.id)
   assert.equal(saved.patients.length, c.patients.length)
-  assert.equal(saved.prescriptions.filter((r) => r.patientId === p.id).length, 2)
+  const previous = c.prescriptions.filter((r) => r.patientId === p.id)
+  const records = saved.prescriptions.filter((r) => r.patientId === p.id)
+  assert.equal(records.length, previous.length + 1)
+  assert.deepEqual(
+    records.filter((r) => r.number !== original.patient.rx),
+    previous
+  )
   const occurred = c.tasks.find((r) => r.patientId === p.id && r.time < c.clock)
   assert.deepEqual(
     saved.tasks.find((r) => r.id === occurred.id),

@@ -25,12 +25,8 @@
   import type { Person } from '../api'
   import PrescriptionLink from './PrescriptionLink.vue'
   const props = defineProps<{ p: Person; mode: 'rx' | 'history' }>()
-  const { state } = useCare()
-  const rows = computed(() =>
-    state.value.prescriptions
-      .filter((v) => v.patientId === props.p.id)
-      .sort((a, b) => b.at.localeCompare(a.at))
-  )
+  const { state, prescriptionsFor } = useCare()
+  const rows = computed(() => prescriptionsFor(props.p.id))
   const events = computed(() =>
     state.value.timeline
       .filter((v) => v.patientId === props.p.id)

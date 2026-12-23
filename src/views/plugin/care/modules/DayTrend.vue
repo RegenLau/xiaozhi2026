@@ -1,7 +1,7 @@
 <template>
   <div class="xz-trend">
     <div class="xz-split"
-      ><b>近 7 天依从率</b
+      ><b>近 7 天依从率 {{ ratio }}</b
       ><div class="xz-line"
         ><span class="xz-dot green">已服用</span><span class="xz-dot red">未服用</span
         ><span class="xz-dot orange">未打卡</span></div
@@ -29,7 +29,7 @@
 <script setup lang="ts">
   import type { Day } from '../api'
   import { useCare, percent } from '../model'
-  const props = defineProps<{ days: Day[]; patientId?: number }>()
+  const props = defineProps<{ days: Day[]; patientId?: number; ratio?: string }>()
   const { go } = useCare()
   const height = (n: number) => (n / Math.max(1, ...props.days.map((d) => d.due))) * 100 + '%'
 </script>

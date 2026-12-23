@@ -446,6 +446,7 @@
         evidence: receipt.value
           ? {
               image: receipt.value.image,
+              recognized: { patient: receipt.value.patient, details: receipt.value.details },
               source: receipt.value.source,
               details: { ...details.value, diagnosis: form.diagnosis },
               original: receipt.value.meds,

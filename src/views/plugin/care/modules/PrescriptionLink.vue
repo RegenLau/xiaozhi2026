@@ -1,66 +1,307 @@
 <template>
-  <ElButton type="primary" link @click="open = true"><slot>查看处方</slot></ElButton>
+  <ElButton :type="toolbar ? 'default' : 'primary'" :link="!toolbar" @click="show"
+    ><slot>查看处方</slot></ElButton
+  >
   <ElDialog
     v-model="open"
-    :title="number ? '处方详情' : '处方识别记录'"
-    width="min(590px,94vw)"
+    :title="title"
+    width="min(1000px,94vw)"
+    align-center
     append-to-body
     destroy-on-close
+    @closed="zoomed = false"
   >
-    <div class="xz-body">
-      <template v-if="record">
-        <b class="xz-big">{{ number }}</b>
-        <small>{{ displayLabel(record.source) }} · {{ record.actor }} · {{ record.at }}</small>
-        <p v-if="record.memo">{{ record.memo }}</p>
-      </template>
-      <div v-if="evidence?.details" class="mt-3">
-        <p>{{
-          [
-            evidence.details.facility,
-            evidence.details.department,
-            evidence.details.prescriber,
-            evidence.details.issued
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        }}</p>
-        <p v-if="evidence.details.diagnosis">{{ displayLabel(evidence.details.diagnosis) }}</p>
+    <template #header="{ titleId, titleClass }">
+      <div class="rx-header">
+        <span :id="titleId" :class="titleClass">{{ title }}</span>
+        <div class="pager" v-if="multiple">
+          <ElButton
+            :icon="ArrowLeft"
+            :disabled="position === 0"
+            title="上一张"
+            aria-label="上一张处方"
+            @click="move(-1)"
+          />
+          <span aria-live="polite">{{ position + 1 }} / {{ records.length }}</span>
+          <ElButton
+            :icon="ArrowRight"
+            :disabled="position === records.length - 1"
+            title="下一张"
+            aria-label="下一张处方"
+            @click="move(1)"
+          />
+        </div>
       </div>
-      <template v-if="evidence">
-        <ElImage
-          v-if="evidence.image"
-          fit="contain"
-          class="prescription-image"
-          :src="evidence.image"
-          :preview-src-list="[evidence.image]"
-          preview-teleported
-          alt="处方原图"
-        />
-        <h3 class="xz-label">原识别结果 · {{ displayLabel(evidence.source) }}</h3>
-        <p v-for="(m, i) in evidence.original" :key="i">{{
-          [m.name, m.spec, m.dose, m.times.join('、')].filter(Boolean).join(' · ')
-        }}</p>
-      </template>
+    </template>
+    <div class="xz-body rx-detail" :key="record?.number">
+      <div v-if="record" class="rx-meta">
+        <b>{{ record.number }}</b>
+        <span v-if="multiple && record.number === person(id)?.rx" class="xz-tag blue"
+          >当前处方</span
+        >
+        <span>{{ displayLabel(record.source) }}</span>
+        <span>{{ record.actor }} · {{ record.at }}</span>
+      </div>
+      <p v-if="record?.memo" class="xz-hint">{{ record.memo }}</p>
+      <div class="rx-layout-detail">
+        <section>
+          <div class="xz-split rx-title">
+            <h2>处方原图</h2>
+            <ElButton
+              v-if="evidence?.image && !imageFailed"
+              link
+              type="primary"
+              :icon="ZoomIn"
+              @click="photo?.showPreview()"
+              >放大查看</ElButton
+            >
+          </div>
+          <div class="picture">
+            <ElImage
+              v-if="evidence?.image"
+              ref="photo"
+              fit="contain"
+              :src="evidence.image"
+              :preview-src-list="[evidence.image]"
+              preview-teleported
+              alt="处方原图"
+              @show="zoomed = true"
+              @close="zoomed = false"
+              @error="imageFailed = true"
+            >
+              <template #error><span class="xz-muted">处方图片加载失败</span></template>
+            </ElImage>
+            <ElEmpty v-else description="本次处方未留存图片" :image-size="80" />
+          </div>
+        </section>
+        <section>
+          <h2 class="rx-title">识别结果</h2>
+          <ElEmpty v-if="!evidence" description="本次处方没有识别记录" :image-size="80" />
+          <template v-else>
+            <dl class="xz-facts rx-facts" v-if="identity || details">
+              <template v-if="identity">
+                <dt>患者</dt>
+                <dd>{{
+                  [
+                    identity.name,
+                    identity.gender,
+                    identity.age != null ? identity.age + ' 岁' : '',
+                    maskPhone(identity.phone || '')
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                }}</dd>
+                <template v-if="identity.rx && identity.rx !== (record?.number || number)">
+                  <dt>识别编号</dt><dd>{{ identity.rx }}</dd>
+                </template>
+              </template>
+              <template v-if="details">
+                <dt>开方医院</dt><dd>{{ details.facility || '—' }}</dd> <dt>科室</dt
+                ><dd>{{ details.department || '—' }}</dd> <dt>开方医生</dt
+                ><dd>{{ details.prescriber || '—' }}</dd> <dt>开方日期</dt
+                ><dd>{{ details.issued || '—' }}</dd> <dt>诊断</dt
+                ><dd>{{ displayLabel(details.diagnosis) || '—' }}</dd>
+              </template>
+            </dl>
+            <h3 class="rx-drugs">处方药品 · {{ evidence.original.length }} 种</h3>
+            <div v-for="(m, i) in evidence.original" :key="i" class="drug-row">
+              <div class="xz-split">
+                <b>{{ m.name }}</b>
+                <span v-if="m.quantity">{{ m.quantity }} {{ m.quantityUnit }}</span>
+              </div>
+              <small v-if="m.spec || m.pack || m.maker">{{
+                [m.spec, m.pack, displayLabel(m.maker)].filter(Boolean).join(' · ')
+              }}</small>
+              <p>{{
+                [
+                  m.dose && '每次 ' + m.dose,
+                  m.times.length ? '每日 ' + m.times.length + ' 次' : '',
+                  m.guide
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              }}</p>
+              <p v-if="m.times.length">{{ m.times.join('、') }}</p>
+            </div>
+          </template>
+        </section>
+      </div>
     </div>
   </ElDialog>
 </template>
 <script setup lang="ts">
+  import { ArrowLeft, ArrowRight, ZoomIn } from '@element-plus/icons-vue'
+  import type { ImageInstance } from 'element-plus'
   import { displayLabel } from '../services'
-  import { useCare } from '../model'
+  import { useCare, maskPhone } from '../model'
   import type { Plan } from '../api'
-  const props = defineProps<{ id: number; number?: string; plan?: Plan }>()
-  const { state } = useCare()
-  const open = ref(false)
-  const record = computed(() =>
-    state.value.prescriptions.find((r) => r.patientId === props.id && r.number === props.number)
+  const props = defineProps<{ id: number; number?: string; plan?: Plan; toolbar?: boolean }>()
+  const { prescriptionsFor, person } = useCare()
+  const title = computed(() =>
+    props.toolbar ? '处方记录' : props.number ? '处方详情' : '处方识别记录'
   )
-  const evidence = computed(() => record.value?.evidence || props.plan?.evidence)
+  const open = ref(false)
+  const photo = ref<ImageInstance>()
+  const imageFailed = ref(false)
+  const zoomed = ref(false)
+  const selected = ref<string>()
+  const records = computed(() => prescriptionsFor(props.id))
+  const position = computed(() => records.value.findIndex((r) => r.number === selected.value))
+  const record = computed(() => records.value[position.value])
+  const multiple = computed(() => position.value >= 0 && records.value.length > 1)
+  function show() {
+    selected.value = props.number
+    imageFailed.value = false
+    open.value = true
+  }
+  function move(direction: number) {
+    const next = records.value[position.value + direction]
+    if (!next || zoomed.value) return
+    selected.value = next.number
+    imageFailed.value = false
+  }
+  watch(open, (visible, _, onCleanup) => {
+    if (!visible || !multiple.value) return
+    function onKey(e: KeyboardEvent) {
+      if (zoomed.value || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey)
+        return
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        move(e.key === 'ArrowLeft' ? -1 : 1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    onCleanup(() => window.removeEventListener('keydown', onKey))
+  })
+  const evidence = computed(() => {
+    if (record.value) return record.value.evidence
+    if (props.plan?.patientId === props.id && props.plan.rx === props.number)
+      return props.plan.evidence
+    return undefined
+  })
+  const identity = computed(() => evidence.value?.recognized?.patient)
+  const details = computed(() => evidence.value?.recognized?.details ?? evidence.value?.details)
 </script>
 <style scoped>
-  .prescription-image {
-    display: block;
+  .rx-header,
+  .pager {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .rx-header {
+    justify-content: space-between;
+    padding: 0 32px 0 8px;
+  }
+  .pager span {
+    font-size: 14px;
+    color: var(--el-text-color-regular);
+    min-width: 42px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .pager .el-button {
+    padding: 0;
+    width: 32px;
+    height: 32px;
+  }
+  .rx-detail {
+    max-height: calc(90dvh - 85px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 8px 4px;
+  }
+  .rx-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px 16px;
+    color: var(--xz-soft);
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--xz-line);
+  }
+  .rx-layout-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+    gap: 28px;
+    padding-top: 16px;
+  }
+  .rx-layout-detail section {
+    min-width: 0;
+  }
+  .rx-layout-detail section:first-child {
+    position: sticky;
+    top: 0;
+    align-self: start;
+  }
+  .rx-title h2,
+  h2.rx-title {
+    font-weight: 600;
+    font-size: 16px;
+    color: var(--xz-ink);
+  }
+  .rx-title {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    margin: 0 0 12px;
+  }
+  .picture {
+    height: clamp(300px, calc(90dvh - 211px), 506px);
+    padding: 12px;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    background: var(--xz-pale);
+    border-radius: 8px;
+  }
+  .picture .el-image {
     width: 100%;
-    height: 240px;
-    margin-top: 16px;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .picture :deep(.el-image__inner) {
+    height: 100%;
+    object-fit: contain;
+  }
+  .rx-facts {
+    margin: 0;
+    grid-template-columns: 70px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rx-drugs {
+    border-top: 1px solid var(--xz-line);
+    margin-top: 18px;
+    padding-top: 16px;
+    font-size: 15px;
+    color: var(--xz-ink);
+    font-weight: 600;
+  }
+  .drug-row {
+    margin-top: 12px;
+  }
+  .drug-row + .drug-row {
+    border-top: 1px solid var(--xz-line);
+    padding-top: 12px;
+  }
+  .drug-row span {
+    white-space: nowrap;
+  }
+  .drug-row p {
+    margin-top: 3px;
+  }
+  @media (max-width: 760px) {
+    .rx-layout-detail {
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    .rx-layout-detail section:first-child {
+      position: static;
+    }
+    .picture {
+      height: 300px;
+    }
   }
 </style>

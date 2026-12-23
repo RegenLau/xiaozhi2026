@@ -11,6 +11,15 @@
         <ScheduleDate v-if="view === 'day'" :patient-id="p.id" />
       </div>
       <template v-if="view === 'day'">
+        <div class="xz-split day-summary" v-if="rows.length">
+          <span
+            >已完成 {{ rows.filter((t) => t.status === '已服用').length }} /
+            {{ rows.length }} 次</span
+          >
+          <ElButton type="primary" link @click="go('plans', { patientId: p.id, date: state.date })"
+            >{{ state.date === state.today ? '今日计划' : '查看计划' }} ›</ElButton
+          >
+        </div>
         <div v-for="t in rows" :key="t.id" class="xz-record dose">
           <strong>{{ t.time }}</strong
           ><div
@@ -45,18 +54,23 @@
       </template>
     </div>
     <div>
-      <DayTrend v-if="p.week.some((d) => d.due) && !p.archived" :days="p.week" :patient-id="p.id" />
+      <DayTrend
+        v-if="p.week.some((d) => d.due) && !p.archived"
+        :days="p.week"
+        :patient-id="p.id"
+        :ratio="currentRatio(p)"
+      />
       <ElEmpty v-else description="暂无近 7 天依从率数据" :image-size="64" />
     </div>
   </div>
 </template>
 <script setup lang="ts">
-  import { useCare, reminderTone, reminderStatus } from '../model'
+  import { useCare, reminderTone, reminderStatus, currentRatio } from '../model'
   import type { Person } from '../api'
   import ScheduleDate from './ScheduleDate.vue'
   import DayTrend from './DayTrend.vue'
   const props = defineProps<{ p: Person }>()
-  const { state, tasksFor, schedules } = useCare()
+  const { state, tasksFor, schedules, go } = useCare()
   const route = useRoute()
   const router = useRouter()
   const view = computed({
@@ -67,7 +81,7 @@
         path: route.path,
         query: {
           ...route.query,
-          section: '患者概览',
+          section: '用药概览',
           medication: mode === 'plan' ? 'all' : undefined
         }
       })
@@ -80,6 +94,11 @@
     flex-wrap: wrap;
     gap: 10px;
     margin-bottom: 6px;
+  }
+  .day-summary {
+    color: var(--xz-soft);
+    font-size: 13px;
+    margin-top: 14px;
   }
   .dose {
     display: grid;
