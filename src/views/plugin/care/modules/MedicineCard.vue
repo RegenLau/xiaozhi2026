@@ -99,7 +99,7 @@
     <div class="xz-split mt-3"
       ><small>手动改时间后改为固定提醒</small>
       <ElCheckbox v-if="item.confirmed !== undefined" v-model="item.confirmed"
-        >已核对识别结果</ElCheckbox
+        >已确认识别结果</ElCheckbox
       >
       <ElButton v-else link type="primary" @click="applyRoutine">按作息排时</ElButton>
     </div>

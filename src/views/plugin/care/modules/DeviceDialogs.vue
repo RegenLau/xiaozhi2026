@@ -19,9 +19,7 @@
         }}</span>
       </div>
       <p v-if="owner?.primary === d.id && !d.online" class="xz-warn mt-3"
-        >主设备离线，后续提醒等待同步。{{
-          linked(owner.id).some((x) => x.online) ? '可切换至在线设备。' : '请检查设备连接或换机。'
-        }}</p
+        >音箱离线，后续提醒等待同步。请检查设备连接或换机。</p
       >
       <ElTabs class="mt-3">
         <ElTabPane label="设备信息">
@@ -29,9 +27,7 @@
             <dt>设备 SN</dt><dd>{{ d.sn }}</dd
             ><dt>MAC</dt><dd>{{ d.mac || '尚未映射' }}</dd
             ><dt>设备来源</dt><dd>{{ deviceName(d) }}</dd> <dt>绑定患者</dt
-            ><dd>{{ owner?.name || '待分配' }}</dd> <dt>提醒角色</dt
-            ><dd>{{ !owner ? '未分配' : owner.primary === d.id ? '主提醒设备' : '辅助设备' }}</dd>
-            <dt>绑定日期</dt><dd>{{ d.bound || '—' }}</dd
+            ><dd>{{ owner?.name || '待分配' }}</dd> <dt>绑定日期</dt><dd>{{ d.bound || '—' }}</dd
             ><dt>最后心跳</dt><dd>{{ d.heartbeat }}</dd> <dt>固件版本</dt><dd>{{ d.version }}</dd>
             <dt>电量</dt><dd>{{ d.battery == null ? '待同步' : d.battery + '%' }}</dd>
             <template v-if="d.kind === '音箱'"
@@ -41,9 +37,7 @@
           </dl>
           <div class="xz-line mt-5">
             <ElButton @click="operate('test')" :disabled="!d.online">连通测试</ElButton>
-            <ElButton
-              @click="operate('upgrade')"
-              :disabled="!d.online || d.version === (d.kind === '音箱' ? '2.4.0' : '1.9.0')"
+            <ElButton @click="operate('upgrade')" :disabled="!d.online || d.version === '2.4.0'"
               >更新固件</ElButton
             >
             <ElButton
@@ -114,13 +108,6 @@
       >
     </div>
     <template #footer>
-      <ElButton
-        v-if="owner?.primary === d.id && !d.online && linked(owner.id).some((x) => x.online)"
-        type="warning"
-        plain
-        @click="fromDetail('bind')"
-        >手动切换主设备</ElButton
-      >
       <ElButton @click="fromDetail('edit')">编辑设备</ElButton>
       <ElButton v-if="!owner && can(802)" @click="fromDetail('create')">为新患者建档</ElButton>
       <ElButton type="primary" @click="fromDetail('bind')">{{
@@ -139,12 +126,6 @@
   >
     <div class="xz-body">
       <ElForm label-position="top">
-        <ElFormItem label="设备类型"
-          ><ElRadioGroup v-model="form.kind" :disabled="!!d"
-            ><ElRadio value="音箱">小智音箱</ElRadio
-            ><ElRadio value="药盒">智慧药盒</ElRadio></ElRadioGroup
-          ></ElFormItem
-        >
         <ElFormItem label="设备编号" required
           ><ElInput v-model="form.code" :disabled="!!d" maxlength="24" placeholder="例如 XZ-2001"
         /></ElFormItem>
@@ -169,7 +150,6 @@
           ><ElSwitch v-model="form.online" active-text="在线" inactive-text="离线"
         /></ElFormItem>
       </ElForm>
-      <p class="xz-hint" v-if="!d">首次分配将作为主设备，已有主设备时默认作为辅助设备。</p>
     </div>
     <template #footer
       ><ElButton @click="ui.deviceForm = false">取消</ElButton
@@ -203,7 +183,7 @@
     )
   )
   const form = reactive({
-    kind: d.value?.kind || '音箱',
+    kind: '音箱' as const,
     sn: d.value?.sn || '',
     mac: d.value?.mac || '',
     alias: d.value?.alias || '',
@@ -211,12 +191,6 @@
     online: d.value?.online || false,
     patientId: undefined as number | undefined
   })
-  watch(
-    () => form.kind,
-    () => {
-      form.patientId = undefined
-    }
-  )
   async function operate(action: 'refreshMemory' | 'test' | 'mini' | 'upgrade' | 'clear') {
     const v = d.value!
     if (

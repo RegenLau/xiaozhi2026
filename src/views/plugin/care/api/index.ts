@@ -4,9 +4,7 @@ export type Family = {
   phone: string
   relation: string
   primary: boolean
-  authorized?: boolean
   invited?: boolean
-  version?: string
   bound: boolean
 }
 export type Day = { day: string; due: number; taken: number; missed: number; unknown: number }
@@ -71,18 +69,6 @@ export type Notice = Interaction & {
   reason?: string
   events: ServiceEvent[]
 }
-export type Agreement = {
-  name: string
-  version: string
-  rich?: boolean
-  summary?: string
-  ends: string[]
-  devices: string[]
-  body: string
-  enabled: boolean
-  published?: string
-  publisher?: string
-}
 export type Stock = {
   status: string
   events: ServiceEvent[]
@@ -113,10 +99,7 @@ export interface Person {
   allergy: string
   contact: string
   rx: string
-  consent: boolean
   primary: number
-  policy?: string
-  familyPolicy?: string
   updated?: string
   document: string
   birthday: string
@@ -124,8 +107,6 @@ export interface Person {
   past: string
   firstPharmacist: string
   source: string
-  signed: string
-  consentStatus: string
   family: Family[]
   routine: string[]
   archived: boolean
@@ -137,6 +118,7 @@ export interface Person {
   pharmacist: string
   created: string
 }
+type PatientRow = Person & { boundDevices?: Pick<Device, 'id' | 'code' | 'kind' | 'online'>[] }
 export interface Device {
   id: number
   code: string
@@ -144,7 +126,7 @@ export interface Device {
   mac?: string
   periods?: { patientId: number; start: string; end: string }[]
   alias: string
-  kind: '音箱' | '药盒'
+  kind: '音箱'
   patientId: number
   version: string
   battery: number | null
@@ -263,24 +245,6 @@ export interface CareState {
     memo?: string
     evidence?: Evidence
   }[]
-  incoming: {
-    id: number
-    patientId: number
-    name: string
-    original: string
-    previous?: { name: string; phone: string; rx: string; diagnosis: string; meds: Medicine[] }
-    reviewedBy?: string
-    reviewedAt?: string
-    rx: string
-    phone: string
-    document: string
-    diagnosis: string
-    meds: Medicine[]
-    source: string
-    status: string
-    start: string
-    end: string
-  }[]
   revision: number
   clock: string
   today: string
@@ -304,18 +268,6 @@ export interface CareState {
   health: Reading[]
   messages: Notice[]
   conversations: Conversation[]
-  agreements: Agreement[]
-  draftAgreement?: Agreement
-  signatures: {
-    patientId: number
-    signer: string
-    who?: string
-    reason?: string
-    actor?: string
-    version: string
-    at: string
-    status: string
-  }[]
   memoryNodes: {
     id: number
     patientId: number
@@ -325,7 +277,6 @@ export interface CareState {
     updated: string
     synced: string
   }[]
-  his: ImportPerson[]
   catalog: string[]
   examples: {
     patient: Pick<Person, 'name' | 'phone' | 'gender' | 'age' | 'rx'>
@@ -345,16 +296,7 @@ export type Filters = Record<string, string | number | undefined>
 type Info = Partial<Person> &
   Pick<
     Person,
-    | 'name'
-    | 'gender'
-    | 'phone'
-    | 'age'
-    | 'focus'
-    | 'history'
-    | 'contact'
-    | 'allergy'
-    | 'rx'
-    | 'consent'
+    'name' | 'gender' | 'phone' | 'age' | 'focus' | 'history' | 'contact' | 'allergy' | 'rx'
   >
 export type ImportPerson = Pick<Person, 'name' | 'age' | 'gender' | 'phone' | 'rx'>
 export type ImportDevice = Pick<Device, 'code' | 'kind' | 'alias' | 'sn' | 'mac'> &
@@ -414,10 +356,6 @@ interface Actions {
       }
     | { action: 'cancel' | 'send' | 'close'; note?: string; id: number; patientId: number }
   'conversations/manage': { result?: string; id: number; patientId: number; note: string }
-  'consent/manage':
-    | { action: 'publish' | 'draft'; template: Agreement }
-    | { action: 'toggle'; enabled: boolean }
-
   'patients/intake/save': Info &
     Binding & {
       deviceId?: number
@@ -439,19 +377,14 @@ interface Actions {
       | 'routine'
       | 'family'
       | 'rx'
-      | 'merge'
       | 'reuse'
     start?: string
     skip?: string[]
     phone?: string
-    mode?: string
+    mode?: '邀请' | '主联系人' | '绑定' | '解绑'
     number?: string
     memo?: string
     source?: string
-    sourceId?: number
-    confirmed?: boolean
-    choice?: string
-    useDiagnosis?: boolean
     devices?: number[]
     primary?: number
     checked?: boolean
@@ -461,7 +394,7 @@ interface Actions {
     shortageId?: number
     note?: string
   }
-  'patients/import/save': { source: string; rows: ImportPerson[] }
+  'patients/import/save': { rows: ImportPerson[] }
   'devices/import/save': { rows: ImportDevice[] }
   'devices/manage': {
     id?: number
@@ -476,7 +409,7 @@ interface Actions {
     fail?: boolean
     content?: Partial<Plan>
   }
-  'patients/update': Info & { id: number; section?: string; reason?: string }
+  'patients/update': Info & { id: number; section?: string }
   'devices/bind': Binding & { patientId: number }
   'devices/save': Pick<Device, 'code' | 'alias' | 'kind' | 'online' | 'mac' | 'sn'> & {
     patientId?: number
@@ -514,7 +447,7 @@ export function overview(date?: string) {
 }
 export function list(section: Section, params: Filters) {
   return request.get<
-    Api.Common.ApiPage<Person | Device | Task | Stock | Reading | ReadingDay | Notice>
+    Api.Common.ApiPage<PatientRow | Device | Task | Stock | Reading | ReadingDay | Notice>
   >({
     url: base + section + '/index',
     params

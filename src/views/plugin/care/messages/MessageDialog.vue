@@ -92,10 +92,7 @@
               >
                 {{ opt.label }}<small>{{ opt.reason || opt.detail }}</small>
               </ElCheckbox>
-            </ElCheckboxGroup>
-            <small v-if="!p.consent || !agreement?.enabled"
-              >当前协议未确认或已停用，仅可选择医药师站内。</small
-            > </div
+            </ElCheckboxGroup> </div
           ><span v-else class="xz-muted">选定患者后显示可用渠道</span></ElFormItem
         >
         <div v-if="p && form.targets.length" class="xz-callout">
@@ -108,8 +105,8 @@
           }}</p>
           <p v-if="offlineTarget" class="xz-warn">{{
             book
-              ? '主设备当前离线，预约推送时将再次检查连接。'
-              : '主设备离线，立即推送会失败。可取消该渠道或先保存待推送。'
+              ? '音箱当前离线，预约推送时将再次检查连接。'
+              : '音箱离线，立即推送会失败。可取消该渠道或先保存待推送。'
           }}</p>
         </div>
         <ElFormItem required label="标题"
@@ -218,7 +215,7 @@
     targets: [] as string[],
     title: stock ? '缺药上报跟进' : task ? task.time + ' 用药提醒' : '',
     text: stock
-      ? stock.drug + ' 已登记缺药，请核对剩余数量。'
+      ? stock.drug + ' 已登记缺药，请确认剩余数量。'
       : task
         ? '请确认 ' + task.time + ' ' + task.drug + ' 的服药情况。'
         : '',
@@ -227,42 +224,27 @@
     taskId: ui.relatedTask
   })
   const p = computed(() => person(form.patientId))
-  const agreement = computed(() =>
-    state.value.agreements.find((a) => a.version === p.value?.policy)
-  )
   const targets = computed(() => {
     const patient = p.value!
     const d = primary(patient.id)
-    const permitted = (end: string) =>
-      patient.consent &&
-      agreement.value?.enabled &&
-      state.value.agreements.some(
-        (a) => a.version === (end === '患者端' ? patient.policy : patient.familyPolicy) && a.enabled
-      )
-        ? ''
-        : '缺少有效授权'
     const family = (patient.family || []).map((f) => ({
       code: '家属端/' + f.phone,
       label: f.name + ' · ' + f.relation,
       detail: '家属端',
-      reason: !f.bound ? '家属端未绑定' : !f.authorized ? '家属未授权' : permitted('家属端')
+      reason: f.bound ? '' : '家属端未绑定'
     }))
     return [
       {
         code: '患者端',
         label: patient.name + ' · 本人',
         detail: '患者端',
-        reason: permitted('患者端')
+        reason: ''
       },
       {
         code: '设备/' + d?.id,
-        label: deviceName(d) + ' · 主设备',
+        label: deviceName(d),
         detail: d ? d.code + ' · ' + (d.online ? '在线' : '离线，推送将失败') : '',
-        reason: !d
-          ? '未绑定设备'
-          : !agreement.value?.devices.includes(deviceName(d))
-            ? '不在协议设备范围'
-            : permitted('患者端')
+        reason: d ? '' : '未绑定设备'
       },
       ...(family.length
         ? family

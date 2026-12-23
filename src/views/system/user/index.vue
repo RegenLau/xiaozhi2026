@@ -8,6 +8,7 @@
           </template>
           <ElScrollbar>
             <ElTree
+              ref="departmentTree"
               :data="treeData"
               :props="{ children: 'children', label: 'label' }"
               node-key="id"
@@ -21,19 +22,38 @@
 
       <div class="flex flex-col flex-grow min-w-0">
         <!-- 搜索栏 -->
-        <TableSearch v-model="searchForm" @search="handleSearch" @reset="handleReset" />
+        <SettingsSearch
+          v-if="careSettings"
+          section="user"
+          v-model="searchForm"
+          :rows="data"
+          :params="searchParams"
+          :total="pagination.total"
+          :list="api.list"
+          @search="handleSearch"
+          @reset="handleReset"
+        />
+        <TableSearch v-else v-model="searchForm" @search="handleSearch" @reset="handleReset" />
 
         <ElCard class="flex flex-col flex-1 min-h-0 art-table-card" shadow="never">
           <!-- 表格头部 -->
           <ArtTableHeader v-model:columns="columnChecks" :loading="loading" @refresh="refreshData">
             <template #left>
               <ElSpace wrap>
-                <ElButton v-permission="'core:user:save'" @click="showDialog('add')" v-ripple>
+                <ElButton
+                  :type="careSettings ? 'primary' : 'default'"
+                  v-permission="'core:user:save'"
+                  @click="showDialog('add')"
+                  v-ripple
+                >
                   <template #icon>
                     <ArtSvgIcon icon="ri:add-fill" />
                   </template>
-                  新增
+                  {{ careSettings ? '新增管理员' : '新增' }}
                 </ElButton>
+                <span v-if="careSettings" class="text-sm text-g-600"
+                  >共 {{ pagination.total }} 位</span
+                >
               </ElSpace>
             </template>
           </ArtTableHeader>
@@ -152,6 +172,7 @@
   import { useSaiAdmin } from '@/composables/useSaiAdmin'
   import { useUserStore } from '@/store/modules/user'
   import { ElMessageBox } from 'element-plus'
+  import SettingsSearch, { useCareSettings } from '@/views/plugin/care/modules/SettingsSearch.vue'
   import TableSearch from './modules/table-search.vue'
   import EditDialog from './modules/edit-dialog.vue'
   import WorkDialog from './modules/work-dialog.vue'
@@ -184,6 +205,7 @@
   }
   const userStore = useUserStore()
 
+  const departmentTree = useTemplateRef('departmentTree')
   const treeData = ref([])
 
   // 编辑框
@@ -198,6 +220,7 @@
   } = useSaiAdmin()
 
   // 搜索表单
+  const careSettings = useCareSettings()
   const searchForm = ref({
     keyword: undefined,
     phone: undefined,
@@ -268,6 +291,7 @@
    * 重置
    */
   const handleReset = () => {
+    if (careSettings.value) departmentTree.value?.setCurrentKey()
     searchForm.value.dept_id = undefined
     resetSearchParams()
   }
@@ -277,6 +301,7 @@
    * @param data
    */
   const handleNodeClick = (data: any) => {
+    if (careSettings.value) searchForm.value.dept_id = data.id
     searchParams.dept_id = data.id
     getData()
   }

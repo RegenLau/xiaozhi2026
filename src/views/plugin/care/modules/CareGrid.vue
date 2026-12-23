@@ -1,89 +1,112 @@
 <template>
-  <div v-if="!hidden" class="xz-box xz-grid" :class="'xz-grid-' + section">
-    <div class="xz-filters">
-      <ElInput
-        v-model="keyword"
-        :prefix-icon="Search"
-        :placeholder="hint"
-        clearable
-        style="width: 265px"
-        @keyup.enter="search"
-        @clear="search"
-      />
+  <div v-if="!hidden" class="xz-list">
+    <ListSearch
+      v-model="form.keyword"
+      :hint="hint"
+      :more-count="moreCount"
+      @search="search"
+      @reset="reset"
+    >
       <slot name="filter" />
-      <div class="xz-query-actions">
-        <ElButton type="primary" @click="search">查询</ElButton>
-        <ElButton @click="reset">重置</ElButton>
-        <slot name="more" />
-      </div>
-      <slot name="expanded" />
-    </div>
-    <ArtTableHeader
-      :layout="$slots.cards ? 'refresh' : 'refresh,size,settings'"
-      :loading="loading"
-      @refresh="reload"
-    >
-      <template #left
-        ><div class="xz-line"
-          ><strong>{{ label }}</strong
-          ><span class="xz-muted">共 {{ pagination.total }} {{ unit }}</span
-          ><slot name="extra" />
-          <ElButton
-            v-if="
-              !loading &&
-              !error &&
-              !data.length &&
-              (applied || Object.values(filters).some(Boolean))
-            "
-            type="primary"
-            link
-            @click="reset"
-            >清除筛选</ElButton
-          ></div
-        ></template
+      <template v-if="$slots.more" #more><slot name="more" /></template>
+      <template v-if="$slots.context" #context><slot name="context" /></template>
+    </ListSearch>
+    <ListTabs v-if="$slots.tabs" :label="label">
+      <slot name="tabs" />
+      <template #aside><slot name="aside" /></template>
+    </ListTabs>
+    <div class="xz-box xz-grid">
+      <ArtTableHeader
+        v-model:columns="columnChecks"
+        :layout="
+          $slots.cards || !paginated
+            ? 'refresh'
+            : columns
+              ? 'refresh,size,columns,settings'
+              : 'refresh,size,settings'
+        "
+        :loading="loading"
+        @refresh="reload"
       >
-    </ArtTableHeader>
-    <ElAlert v-if="error" title="列表加载失败，请刷新重试" type="error" :closable="false" />
-    <div v-else-if="$slots.cards" v-loading="loading" class="xz-card-results">
-      <slot name="cards" :ids="data.map((row) => Number(row.id))" />
-      <ElEmpty v-if="!loading && !data.length" description="没有符合条件的设备" :image-size="88" />
-      <ElPagination
-        v-if="pagination.total"
-        class="mt-4 justify-center"
-        background
-        :current-page="pagination.current"
-        :page-size="pagination.size"
-        :total="pagination.total"
-        layout="total, prev, pager, next, sizes"
-        :page-sizes="[10, 20, 30, 50]"
-        @current-change="handleCurrentChange"
-        @size-change="handleSizeChange"
-      />
+        <template #left
+          ><div class="xz-line"
+            ><slot name="actions" /><span class="xz-muted"
+              >共 {{ contentTotal ?? pagination.total }} {{ unit }}</span
+            ><slot name="extra" />
+            <ElButton
+              v-if="
+                paginated &&
+                !loading &&
+                !error &&
+                !data.length &&
+                (applied || Object.values(filters).some(Boolean))
+              "
+              type="primary"
+              link
+              @click="reset"
+              >清除筛选</ElButton
+            ></div
+          ></template
+        >
+      </ArtTableHeader>
+      <slot name="notice" />
+      <ElAlert v-if="error" title="列表加载失败，请刷新重试" type="error" :closable="false" />
+      <slot v-else-if="!paginated" name="content" />
+      <div v-else-if="$slots.cards" v-loading="loading" class="xz-card-results">
+        <slot name="cards" :ids="data.map((row) => Number(row.id))" />
+        <ElEmpty
+          v-if="!loading && !data.length"
+          description="没有符合条件的设备"
+          :image-size="88"
+        />
+        <ElPagination
+          v-if="pagination.total"
+          class="mt-4 justify-center"
+          background
+          :current-page="pagination.current"
+          :page-size="pagination.size"
+          :total="pagination.total"
+          layout="total, prev, pager, next, sizes"
+          :page-sizes="[10, 20, 30, 50]"
+          @current-change="handleCurrentChange"
+          @size-change="handleSizeChange"
+        />
+      </div>
+      <ArtTable
+        v-else
+        :loading="loading"
+        :columns="columns"
+        :data="data"
+        :pagination="pagination"
+        height="auto"
+        empty-height="300px"
+        :show-table-header="false"
+        empty-text="没有符合条件的记录"
+        @pagination:size-change="handleSizeChange"
+        @pagination:current-change="handleCurrentChange"
+      >
+        <template v-for="column in columns" #[column.prop]="scope">
+          <!-- Element Plus 用 $index = -1 探测嵌套列，此时没有业务行。 -->
+          <slot v-if="scope.$index >= 0" :name="column.prop" v-bind="scope" />
+        </template>
+        <slot />
+      </ArtTable>
     </div>
-    <ArtTable
-      v-else
-      :loading="loading"
-      :data="data"
-      :pagination="pagination"
-      height="auto"
-      empty-height="300px"
-      :show-table-header="false"
-      empty-text="没有符合条件的记录"
-      @pagination:size-change="handleSizeChange"
-      @pagination:current-change="handleCurrentChange"
-    >
-      <slot />
-    </ArtTable>
   </div>
 </template>
 <script setup lang="ts">
-  import { Search } from '@element-plus/icons-vue'
+  import ListSearch from './ListSearch.vue'
+  import ListTabs from './ListTabs.vue'
   import { useTable } from '@/hooks/core/useTable'
+  import type { ColumnOption } from '@/types/component'
   import { list, type Filters, type Section } from '../api'
   import { useCare } from '../model'
   const props = defineProps<{
     section: Section
     hidden?: boolean
+    moreCount?: number
+    contentTotal?: number
+    columnsFactory?: () => ColumnOption[]
     filters: Filters
     hint: string
     label: string
@@ -91,7 +114,9 @@
   }>()
   const emit = defineEmits<{ reset: []; keyword: [value: string] }>()
   const { state, refresh, grid, restored } = useCare()
-  const keyword = ref(grid.keyword)
+  // 自定义内容使用页面已有的完整数据，无需再取分页列表。
+  const paginated = computed(() => props.contentTotal === undefined)
+  const form = reactive({ keyword: grid.keyword })
   const applied = ref(grid.keyword)
   watch(applied, (v) => (grid.keyword = v))
   watch(
@@ -113,6 +138,8 @@
   }
   const {
     data,
+    columns,
+    columnChecks,
     loading,
     error,
     pagination,
@@ -120,42 +147,80 @@
     handleCurrentChange,
     getData,
     fetchData
-  } = useTable({ core: { apiFn: read, apiParams: { page: restored?.page || 1 } } })
-  watch(
-    () => pagination.current,
-    (p) => (grid.page = p)
-  )
-  onMounted(() => {
-    if (restored?.scroll) nextTick(() => window.scrollTo(0, restored.scroll))
+  } = useTable({
+    core: {
+      apiFn: read,
+      immediate: paginated.value,
+      apiParams: { page: restored?.page || 1, limit: restored?.size || 10 },
+      columnsFactory: props.columnsFactory
+    }
+  })
+  watchEffect(() => {
+    grid.page = pagination.current
+    grid.size = pagination.size
+    grid.loading = !props.hidden && loading.value
   })
   function search() {
-    applied.value = keyword.value.trim()
+    applied.value = form.keyword.trim()
     emit('keyword', applied.value)
-    getData()
+    if (paginated.value) getData()
   }
   function reset() {
     const old = JSON.stringify(props.filters)
-    keyword.value = ''
+    form.keyword = ''
     applied.value = ''
     emit('keyword', '')
     emit('reset')
     nextTick(() => {
-      if (old === JSON.stringify(props.filters)) getData()
+      if (paginated.value && old === JSON.stringify(props.filters)) getData()
     })
   }
   async function reload() {
     await refresh()
-    await fetchData()
+    if (paginated.value) await fetchData()
   }
   watch(
     () => [...Object.values(props.filters), listDate.value],
-    () => getData()
+    () => {
+      if (paginated.value) getData()
+    }
   )
   watch(
     () => state.value.revision,
     async () => {
+      if (!paginated.value) return
       await fetchData()
       if (!data.value.length && pagination.current > 1) await getData()
     }
   )
 </script>
+<style scoped lang="scss">
+  .xz-list {
+    container: list / inline-size;
+  }
+  .xz-list > .xz-grid {
+    padding: 16px 18px;
+  }
+  .xz-list-search + .xz-grid {
+    margin-top: 14px;
+  }
+  .xz-grid :deep(#art-table-header) {
+    flex-wrap: wrap;
+    row-gap: 10px;
+    .xz-line {
+      flex-wrap: wrap;
+      .el-button + .el-button {
+        margin-left: 0;
+      }
+    }
+  }
+  @container list (max-width: 540px) {
+    .xz-grid :deep(.el-table-fixed-column--right),
+    .xz-grid :deep(.el-table-fixed-column--left) {
+      position: relative !important;
+      &::before {
+        display: none;
+      }
+    }
+  }
+</style>

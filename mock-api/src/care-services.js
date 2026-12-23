@@ -1,46 +1,20 @@
-import {
-  signature,
-  applicable,
-  agreementFor,
-  pending,
-  dayTask,
-  medKey,
-  note,
-  settle
-} from './care-flow.js'
+import { pending, dayTask, medKey, settle } from './care-flow.js'
 import { nextId, formatDateTime, paginate } from './helpers.js'
 import { shiftDay } from './care-data.js'
 import { check, activePatient, dayOk, find, match, validText } from './care-rules.js'
 
-const deviceLabel = (d) => (d.kind === '音箱' ? '小智音箱' : '智慧药盒')
+const speakerChannel = '小智音箱'
 const getDevice = (c, id) => c.devices.find((d) => d.id === id)
 const byTime = (a, b) => b.at.localeCompare(a.at) || b.id - a.id
-const messagingTypes = ['用药提醒', '漏服提醒', '复诊提醒', '缺药提醒', '药盒离线', '系统提醒']
-const agreement = (c) => c.agreements[0]
+const messagingTypes = ['用药提醒', '漏服提醒', '复诊提醒', '缺药提醒', '音箱离线', '系统提醒']
 const event = (actor, text, at = formatDateTime()) => ({ actor, text, at })
 export function seedServices(c) {
   const { today } = c
   c.health = []
   c.messages = []
   c.conversations = []
-  c.signatures = []
   c.memoryNodes = []
-  c.agreements = [
-    {
-      name: '智能用药提醒服务知情同意书',
-      version: '1.0',
-      enabled: true,
-      ends: ['患者端', '家属端'],
-      devices: ['小智音箱', '智慧药盒'],
-      published: shiftDay(today, -40) + ' 08:00',
-      publisher: '系统管理员',
-      summary: '用于用药提醒、打卡反馈与健康数据查看。',
-      body: '## 服务说明\n这是用于产品评审的模拟协议。服务依据已确认的用药计划，在指定的主设备上发送提醒。\n## 信息使用\n授权范围包括用药提醒、打卡记录和健康数据的查看。家属端仅限已关联的联系人。\n## 授权变更\n可联系管理药师变更或撤回授权。'
-    }
-  ]
   for (const p of c.patients) {
-    if (p.consent) signature(c, p, p.signed + ' 09:00')
-    for (const f of p.family) if (f.authorized) f.version = '1.0'
     for (const text of p.memories)
       c.memoryNodes.push({
         id: nextId(c.memoryNodes),
@@ -53,7 +27,7 @@ export function seedServices(c) {
       })
     for (const m of p.messages) {
       const d = getDevice(c, p.primary)
-      const channel = m.source === '患者端' ? m.source : deviceLabel(d)
+      const channel = m.source === '患者端' ? m.source : speakerChannel
       c.conversations.push({
         id: nextId(c.conversations),
         patientId: p.id,
@@ -93,7 +67,7 @@ export function seedServices(c) {
           : {
               handler: '周药师',
               handled: at.slice(0, 10) + (evening ? ' 20:15' : ' 09:00'),
-              note: '已核对上报数据。'
+              note: '已确认上报数据。'
             })
       })
     }
@@ -105,7 +79,7 @@ export function seedServices(c) {
       d = getDevice(c, t.deviceId)
     const at = t.date + ' ' + t.time
     const failed = t.delivery !== '已送达'
-    const src = deviceLabel(d)
+    const src = speakerChannel
     const link = { patientId: p.id, deviceId: d.id, deviceCode: d.code, taskId: t.id, at }
     if (t.date <= today) {
       const status = failed ? '推送失败' : '已推送'
@@ -133,7 +107,7 @@ export function seedServices(c) {
       ...link,
       id: nextId(c.conversations),
       source: src,
-      type: waiting ? '未响应' : d.kind === '音箱' ? '小智提醒' : '药盒提醒',
+      type: waiting ? '未响应' : '小智提醒',
       text: t.drug + ' · ' + t.time + ' 提醒，' + (waiting ? '尚未收到患者反馈' : t.feedback),
       status: waiting ? '待跟进' : '已响应'
     })
@@ -147,7 +121,7 @@ export function seedServices(c) {
     scene: '人工提醒',
     type: '复诊提醒',
     title: '复诊安排',
-    text: '请与家人核对下次复诊安排。',
+    text: '请与家人确认下次复诊安排。',
     channel: '家属端',
     recipient: '家属',
     receiver: p.family[0].name,
@@ -183,9 +157,6 @@ export function serviceSnapshot(c, access) {
     shortages: allow(807) ? c.shortages : [],
     messages: allow(808) ? c.messages.map((m) => visibleMessage(c, m)) : [],
     conversations: allow(809) ? c.conversations : [],
-    agreements: allow(802) || allow(813) ? c.agreements : [],
-    draftAgreement: allow(813) ? c.draftAgreement : null,
-    signatures: allow(802) ? c.signatures : [],
     memoryNodes: allow(802) ? c.memoryNodes : [],
     access: access || null
   }
@@ -239,7 +210,7 @@ export function serviceList(c, section, q) {
 }
 
 export function closeReport(s, note, actor) {
-  check(s.status !== '已处理' && validText(note, 180), '请核对上报状态并填写处理结果')
+  check(s.status !== '已处理' && validText(note, 180), '请检查上报状态并填写处理结果')
   Object.assign(s, {
     status: '已处理',
     handler: actor,
@@ -257,12 +228,9 @@ function report(c, b, actor) {
         Number.isInteger(b.days) &&
         b.days >= 0 &&
         b.days <= 999,
-      '请核对药品、余量及预计可用天数'
+      '请检查药品、余量及预计可用天数'
     )
-    check(
-      ['药师登记', '患者上报', '家属上报', '智慧药盒', '小智音箱'].includes(b.source),
-      '请选择上报来源'
-    )
+    check(['药师登记', '患者上报', '家属上报', '小智音箱'].includes(b.source), '请选择上报来源')
     const plan = b.planId
       ? find(c.plans, b.planId)
       : c.plans.find(
@@ -328,7 +296,7 @@ function report(c, b, actor) {
           v.patientId === p.id &&
           Number.isFinite(b.quantity) &&
           b.quantity >= 0,
-        '请核对补药结果及原计划药品'
+        '请检查补药结果及原计划药品'
       )
       m.remaining = b.quantity
       s.events.unshift(event(actor, '更新计划余量 · ' + b.quantity + ' ' + m.stockUnit))
@@ -348,7 +316,7 @@ function health(c, b, actor) {
     const row = find(c.health, b.id)
     check(
       row.patientId === p.id && row.status === '待响应' && validText(b.note, 200),
-      '请核对状态并填写响应说明'
+      '请检查状态并填写响应说明'
     )
     Object.assign(row, {
       status: '已响应',
@@ -361,7 +329,7 @@ function health(c, b, actor) {
   check(b.action === 'create' && dayOk(b.date) && b.date <= c.today, '请选择有效的测量日期')
   check(
     ['晨间血压', '晚间血压', '空腹血糖'].includes(b.label) &&
-      ['药师录入', '家属代录', '患者自报', '小智音箱', '智慧药盒'].includes(b.source),
+      ['药师录入', '家属代录', '患者自报', '小智音箱'].includes(b.source),
     '请选择指标和来源'
   )
   check(
@@ -369,7 +337,7 @@ function health(c, b, actor) {
       (b.label === '空腹血糖'
         ? /^[1-9]?\d(\.\d{1,2})?$/.test(b.value) && Number(b.value) > 0
         : /^[1-9]\d{0,2}\/[1-9]\d{0,2}$/.test(b.value)),
-    '请核对数值格式，血压按收缩压/舒张压填写'
+    '请检查数值格式，血压按收缩压/舒张压填写'
   )
   check(
     !c.health.some(
@@ -397,80 +365,16 @@ function health(c, b, actor) {
   c.health.sort(byTime)
   return id
 }
-function configure(c, b, actor) {
-  if (b.action === 'toggle') {
-    check(typeof b.enabled === 'boolean', '请指定启用状态')
-    agreement(c).enabled = b.enabled
-    return
-  }
-  const { name, version, ends, devices, body, enabled } = b.template || {}
-  check(
-    validText(name, 60) &&
-      validText(version, 24) &&
-      validText(body, 12000) &&
-      typeof enabled === 'boolean',
-    '请填写协议名称、唯一版本号和正文'
-  )
-  check(
-    !c.agreements.some((a) => a.version === version.trim()),
-    '已发布版本不可覆盖，请使用新版本号'
-  )
-  check(
-    Array.isArray(ends) &&
-      ends.length &&
-      ends.every((s) => ['患者端', '家属端'].includes(s)) &&
-      Array.isArray(devices) &&
-      devices.length &&
-      devices.every((s) => ['小智音箱', '智慧药盒'].includes(s)),
-    '请指定适用端与设备'
-  )
-  const summary = String(b.template.summary || '').trim()
-  check(summary.length <= 350, '摘要不能超过350字')
-  const template = {
-    rich: !!b.template.rich,
-    summary,
-    name: name.trim(),
-    version: version.trim(),
-    ends,
-    devices,
-    body,
-    enabled
-  }
-  if (b.action === 'draft') c.draftAgreement = template
-  else {
-    check(b.action === 'publish', '请选择操作')
-    c.agreements.unshift({ ...template, published: formatDateTime(), publisher: actor })
-    c.draftAgreement = null
-    for (const p of c.patients.filter((p) => !p.deleted)) {
-      if (p.consent && applicable(c, p, template)) {
-        Object.assign(p, { consent: false, consentStatus: '待确认', signed: '' })
-        note(c, p.id, actor, '患者端待确认 · V' + template.version)
-      }
-      if (applicable(c, p, template, '家属端'))
-        for (const f of p.family.filter((f) => f.bound)) {
-          f.authorized = false
-          note(c, p.id, actor, '家属端待确认 · ' + f.name + ' V' + template.version)
-        }
-    }
-  }
-}
-
 function reason(c, p, m) {
   if (m.channel === '医药师站内') return p.pharmacist === m.receiver ? '' : '管理药师已变更'
-  const a = agreementFor(c, p, m.channel === '家属端' ? '家属端' : '患者端')
-  if (!p.consent || !a?.enabled || !agreementFor(c, p, '患者端')?.enabled)
-    return '未确认当前协议或协议已停用'
   if (m.channel === '家属端')
-    return p.family.some(
-      (f) => f.bound && f.authorized && f.name === m.receiver && f.phone === m.phone
-    )
+    return p.family.some((f) => f.bound && f.name === m.receiver && f.phone === m.phone)
       ? ''
-      : '家属未授权或绑定已变更'
+      : '家属绑定已变更'
   if (m.channel === '患者端') return p.name === m.receiver ? '' : '接收人已变更'
-  if (!a.devices.includes(m.channel)) return '设备不在协议范围内'
   const d = getDevice(c, m.deviceId)
-  if (!d || d.patientId !== p.id || d.id !== p.primary || deviceLabel(d) !== m.channel)
-    return '主设备或绑定关系已变更'
+  if (!d || d.patientId !== p.id || d.id !== p.primary || speakerChannel !== m.channel)
+    return '音箱绑定关系已变更'
   return d.online ? '' : '设备离线'
 }
 export function recordDelivery(c, taskId, actor) {
@@ -513,7 +417,7 @@ function message(c, b, actor, retry) {
       const stock = find(c.shortages, b.stockId)
       check(
         stock.patientId === p.id && stock.status !== '已处理' && !b.taskId,
-        '请核对缺药上报状态与患者'
+        '请检查缺药上报状态与患者'
       )
     }
     const batch = []
@@ -528,7 +432,7 @@ function message(c, b, actor, retry) {
         to = { channel: target, recipient: '医药师', receiver: p.pharmacist }
       else if (d && target === '设备/' + d.id)
         to = {
-          channel: deviceLabel(d),
+          channel: speakerChannel,
           deviceId: d.id,
           deviceCode: d.code,
           recipient: '患者本人',
@@ -566,7 +470,7 @@ function message(c, b, actor, retry) {
   if (b.action === 'close') {
     check(
       m.patientId === p.id && m.status === '推送失败' && !m.closed && validText(b.note, 180),
-      '请核对失败记录并填写处理结果'
+      '请检查失败记录并填写处理结果'
     )
     m.closed = b.note
     m.events.unshift(event(actor, '已人工处理 · ' + b.note))
@@ -617,13 +521,12 @@ export function serviceWrite(section, c, b, retry) {
   if (section === 'health') return health(c, b, b.actor)
   if (section === 'shortages') return report(c, b, b.actor)
   if (section === 'messages') return message(c, b, b.actor, retry)
-  if (section === 'consent') return configure(c, b, b.actor)
   if (section === 'conversations') {
     const p = activePatient(c, b.patientId)
     const row = find(c.conversations, b.id)
     check(
       row.patientId === p.id && row.status === '待跟进' && validText(b.note, 200),
-      '请核对会话并填写跟进结果'
+      '请检查会话并填写跟进结果'
     )
     if (b.result) {
       check(row.taskId, '本次对话没有关联任务')
@@ -648,9 +551,6 @@ export function serviceWrite(section, c, b, retry) {
 export function reconcile(c, prior, b) {
   for (const p of c.patients) {
     const old = prior.patients.find((x) => x.id === p.id)
-    if (p.consentStatus !== old?.consentStatus && p.consentStatus !== '待确认') {
-      signature(c, p, formatDateTime(), b.actor, b.reason || '')
-    }
     if (p.deleted || old?.memories.join('\n') === p.memories.join('\n')) continue
     const nodes = c.memoryNodes.filter((n) => n.patientId === p.id)
     c.memoryNodes = c.memoryNodes.filter((n) => n.patientId !== p.id)

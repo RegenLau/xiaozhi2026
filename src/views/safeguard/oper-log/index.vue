@@ -1,7 +1,15 @@
 <template>
   <div class="art-full-height">
     <!-- 搜索面板 -->
+    <SettingsSearch
+      v-if="careSettings"
+      section="log"
+      v-model="searchForm"
+      @search="handleSearch"
+      @reset="resetSearchParams"
+    />
     <TableSearch
+      v-else
       v-model="searchForm"
       @search="handleSearch"
       @reset="resetSearchParams"
@@ -23,6 +31,7 @@
               </template>
               删除
             </ElButton>
+            <span v-if="careSettings" class="text-sm text-g-600">共 {{ pagination.total }} 条</span>
           </ElSpace>
         </template>
       </ArtTableHeader>
@@ -61,9 +70,11 @@
   import { useSaiAdmin } from '@/composables/useSaiAdmin'
   import { ElMessageBox } from 'element-plus'
   import api from '@/api/safeguard/operLog'
+  import SettingsSearch, { useCareSettings } from '@/views/plugin/care/modules/SettingsSearch.vue'
   import TableSearch from './modules/table-search.vue'
 
   // 搜索表单
+  const careSettings = useCareSettings()
   const searchForm = ref({
     username: undefined,
     ip: undefined,

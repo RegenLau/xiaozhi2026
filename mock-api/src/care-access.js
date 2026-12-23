@@ -3,7 +3,7 @@ import { failure, formatDateTime, nextId, paginate, placeholderImage, success } 
 
 const roles = [
   [801, '药师', 'R_PHARMACIST', '周药师', '患者随访与用药管理'],
-  [802, '业务管理员', 'R_BUSINESS', '业务管理员', '业务、账号与协议管理'],
+  [802, '业务管理员', 'R_BUSINESS', '业务管理员', '业务与账号管理'],
   [803, '设备管理员', 'R_DEVICE', '设备管理员', '设备维护与分配'],
   [1, '系统管理员', 'R_CARE_ADMIN', '系统管理员', '全部演示功能']
 ]
@@ -18,7 +18,6 @@ const sections = {
   devices: 805,
   messages: 808,
   conversations: 809,
-  consent: 813,
   recognize: 803
 }
 const titles = {
@@ -30,15 +29,14 @@ const titles = {
   devices: '设备管理',
   messages: '提醒消息',
   conversations: '对话记录',
-  consent: '知情同意书',
   user: '管理员',
   role: '角色权限'
 }
 const labels = { 3: '系统设置', 4: '管理员管理', 6: '角色与权限' }
-const business = careMenus.map((row) => row[0]).filter((id) => id !== 813)
+const business = careMenus.map((row) => row[0])
 export function carePermissions(state) {
   const shared = state.menus.filter((m) => m.type === 3 && [4, 6, 16].includes(m.parent_id))
-  const ids = [...business, 3, 4, 6, 813, 16, ...shared.map((m) => m.id)]
+  const ids = [...business, 3, 4, 6, 16, ...shared.map((m) => m.id)]
   const menus = ids
     .map((id) => state.menus.find((m) => m.id === id))
     .filter(Boolean)
@@ -58,12 +56,13 @@ export function carePermissions(state) {
     slug: 'care:conversations:export',
     code: ''
   })
-  for (const [id, parent_id, name, slug] of [
-    [815, 804, '更正服药结果', 'correct'],
-    [816, 802, '变更知情授权', 'authorize']
-  ]) {
-    menus.push({ ...menus.find((m) => m.id === 814), id, parent_id, name, slug: 'care:' + slug })
-  }
+  menus.push({
+    ...menus.find((m) => m.id === 814),
+    id: 815,
+    parent_id: 804,
+    name: '更正服药结果',
+    slug: 'care:correct'
+  })
   return menus
 }
 function audit(state, req, res, name) {
@@ -76,8 +75,6 @@ function audit(state, req, res, name) {
     correct: '更正结果',
     advance: '推进模拟时间',
     draft: '保存草稿',
-    publish: '发布版本',
-    toggle: '启停协议',
     export: '导出',
     take: '接手',
     resolve: '完成处理',
@@ -161,7 +158,7 @@ export function setupPreview(app, state, routeMenuTree) {
         id === 803
           ? [805]
           : id === 801
-            ? [...business, 816]
+            ? [...business]
             : all
                 .filter((m) => ![6, 16].includes(m.id) && ![6, 16].includes(m.parent_id))
                 .map((m) => m.id)
@@ -327,8 +324,7 @@ export function setupPreview(app, state, routeMenuTree) {
       if (path === '/care/shortages/manage' && body.quantity != null && !has(803)) return deny()
       if (
         path === '/care/patients/manage' &&
-        ((['merge', 'routine'].includes(body.action) && !has(803)) ||
-          (body.action === 'reuse' && !has(805)))
+        ((body.action === 'routine' && !has(803)) || (body.action === 'reuse' && !has(805)))
       )
         return deny()
       if (path === '/care/patients/recognize' && !has(803)) return deny()
@@ -338,16 +334,9 @@ export function setupPreview(app, state, routeMenuTree) {
           ((body.primary || body.deviceId || body.scanId) && !has(805)))
       )
         return deny()
-      if (section === 'patients' && !has(816)) {
-        const p = state.care.patients.find((p) => p.id === body.id)
-        if (
-          (body.action === 'family' && ['授权', '撤回'].includes(body.mode)) ||
-          (body.consentStatus && body.consentStatus !== (p?.consentStatus || '待确认')) ||
-          (!p && body.consent)
-        )
-          return deny()
-      }
       if (section === 'patients' && !has(805) && body.devices?.length) return deny()
+      if (path === '/care/patients/index' && !has(805) && (req.query.online || req.query.status))
+        return deny()
       if (
         section === 'plans' &&
         !has(805) &&

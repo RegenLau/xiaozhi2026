@@ -56,7 +56,7 @@
           >手动添加</ElButton
         ></div
       >
-      <small>包装图仅供参考，请核对药品名称和规格。</small>
+      <small>包装图仅供参考，请确认药品名称和规格。</small>
     </div>
   </ElDialog>
 </template>

@@ -64,7 +64,7 @@
         <p>{{
           retryable
             ? '原任务可重试一次。重试不会自动判定已服用。'
-            : '请核对主设备、连接和授权状态，已发生的提醒仍需人工核实。'
+            : '请检查音箱连接状态，已发生的提醒仍需人工核实。'
         }}</p>
         <div class="xz-line mt-2">
           <ElButton v-if="retryable" link type="primary" :loading="busy" @click="retry"
@@ -199,7 +199,14 @@
 </template>
 <script setup lang="ts">
   import { ElMessage, ElMessageBox } from 'element-plus'
-  import { dayShift, useCare, taskColors, deviceName, needsReview } from '../model'
+  import {
+    dayShift,
+    useCare,
+    taskColors,
+    deviceName,
+    needsReview,
+    hasDeliveryIssue
+  } from '../model'
   const {
     can,
     go,
@@ -224,17 +231,7 @@
     if (t) Object.assign(task, t)
   })
   const abnormal = computed(
-    () =>
-      [
-        '设备离线',
-        '无设备',
-        '待同步',
-        '同步失败',
-        '发送失败',
-        '授权受限',
-        '下发中',
-        '等待回执'
-      ].includes(task.delivery) && !['已服用', '未服用', '已暂停'].includes(task.status)
+    () => hasDeliveryIssue(task) && !['已服用', '未服用', '已暂停'].includes(task.status)
   )
   const retryable = computed(
     () =>

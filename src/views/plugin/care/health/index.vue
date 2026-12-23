@@ -1,14 +1,5 @@
 <template>
-  <CareFrame title="慢病指标"
-    ><template #actions
-      ><ElRadioGroup v-model="mode"
-        ><ElRadioButton label="明细" value="明细" /><ElRadioButton
-          label="按日汇总"
-          value="按日汇总" /></ElRadioGroup
-      ><ElButton type="primary" :icon="Plus" @click="openService('health')"
-        >新增指标</ElButton
-      ></template
-    >
+  <CareFrame title="慢病指标" hide-title>
     <ServiceList
       section="health"
       :stats="stats"
@@ -17,6 +8,17 @@
       hint="姓名、手机号或患者编号"
       :options="options"
     >
+      <template #actions>
+        <ElButton type="primary" :icon="Plus" @click="openService('health')">新增指标</ElButton>
+      </template>
+      <template #extra>
+        <ElRadioGroup v-model="mode">
+          <ElRadioButton label="明细" value="明细" /><ElRadioButton
+            label="按日汇总"
+            value="按日汇总"
+          />
+        </ElRadioGroup>
+      </template>
       <template v-if="mode === '按日汇总'">
         <ElTableColumn label="测量日期" prop="date" min-width="126" />
         <ElTableColumn

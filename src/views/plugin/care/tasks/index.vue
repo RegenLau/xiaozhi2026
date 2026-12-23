@@ -1,118 +1,119 @@
 <template>
-  <CareFrame title="服药任务">
-    <template #actions>
-      <small class="xz-muted">当前时间 {{ state.clock }}</small>
-      <ElRadioGroup v-model="view" @change="switchMode"
-        ><ElRadioButton value="list">全部任务</ElRadioButton
-        ><ElRadioButton value="day">患者时间表</ElRadioButton></ElRadioGroup
-      >
-      <ScheduleDate v-if="!filters.period" />
-    </template>
-    <div class="xz-line mb-3" v-if="view === 'list'">
-      <ElRadioGroup class="period-picker" v-model="filters.period" @change="filters.status = ''">
-        <ElRadioButton value="">按服药日期</ElRadioButton>
-        <ElRadioButton v-for="(n, v) in periods" :key="v" :value="v"
-          >{{ v }} <span v-if="n" :class="{ late: v === '已逾期' }">{{ n }}</span></ElRadioButton
-        >
-      </ElRadioGroup>
-      <ElSelect v-model="filters.owner" clearable placeholder="全部负责药师" style="width: 138px"
-        ><ElOption v-for="s in state.staff" :key="s" :value="s"
-      /></ElSelect>
-      <ElButton v-if="state.staff.includes(state.actor)" @click="filters.owner = state.actor"
-        >我负责的</ElButton
-      >
-    </div>
-    <div v-if="!filters.period" class="xz-strip xz-status">
-      <button
-        v-for="s in statuses"
-        :key="s"
-        :class="{ selected: filters.status === s }"
-        @click="filters.status = s"
-      >
-        <span>{{ s || '全部' }}</span
-        ><b>{{ count(s) }}</b>
-      </button>
-    </div>
-    <div v-if="view === 'day'" class="xz-box">
-      <div class="xz-filters">
-        <ElSelect
-          v-model="filters.patientId"
-          @change="clearStatus"
-          filterable
-          placeholder="选择患者"
-          style="width: 222px"
-          ><ElOption
-            v-for="p in state.patients"
-            :key="p.id"
-            :value="p.id"
-            :label="p.name + ' · ' + p.code"
-        /></ElSelect>
-        <ElSelect
-          v-model="filters.drug"
-          filterable
-          clearable
-          placeholder="全部药品"
-          style="width: 198px"
-          ><ElOption v-for="n in names" :key="n" :value="n"
-        /></ElSelect>
-        <ElButton @click="clearStatus">全部时点</ElButton>
-        <ElButton
-          v-if="filters.patientId"
-          link
-          type="primary"
-          @click="profile(filters.patientId, '用药计划')"
-          >查看长期计划</ElButton
-        >
-      </div>
-      <div v-if="filters.patientId"
-        ><div class="xz-split"
-          ><PersonLabel :id="filters.patientId" /><b
-            >{{ state.date }} · {{ visible.length }} 条任务</b
-          ></div
-        ><DaySchedule :rows="visible"
-      /></div>
-      <ElEmpty v-else description="选择患者后查看该日时间表" />
-    </div>
+  <CareFrame title="服药任务" hide-title>
     <CareGrid
-      v-else
-      :key="route.fullPath"
+      :key="route.fullPath + ':' + view"
+      class="task-grid"
+      :content-total="isDay ? visible.length : undefined"
       section="tasks"
       :filters="filters"
-      label="任务明细"
+      label="任务状态"
+      :more-count="[filters.period, filters.delivery, filters.owner].filter(Boolean).length"
       hint="姓名、手机号或患者编号"
       unit="条"
-      @reset="reset"
-      @keyword="query = $event"
+      @reset="isDay ? clearStatus() : reset()"
+      @keyword="applyKeyword"
     >
       <template #filter>
-        <ElSelect
-          v-model="filters.patientId"
-          @change="filters.drug = ''"
-          filterable
-          clearable
-          placeholder="全部患者"
-          style="width: 148px"
-          ><ElOption
-            v-for="p in state.patients"
-            :key="p.id"
-            :value="p.id"
-            :label="p.name + ' · ' + p.code"
-        /></ElSelect>
-        <ElSelect
-          v-model="filters.drug"
-          filterable
-          clearable
-          placeholder="全部药品"
-          style="width: 169px"
-          ><ElOption v-for="n in names" :key="n" :value="n"
-        /></ElSelect>
-        <ElSelect
-          v-model="filters.delivery"
-          clearable
-          placeholder="提醒送达状态"
-          style="width: 149px"
-          ><ElOption v-for="s in deliveries" :key="s" :value="s"
-        /></ElSelect>
+        <ElFormItem label="患者"
+          ><ElSelect
+            :teleported="false"
+            v-model="filters.patientId"
+            @change="changePatient"
+            filterable
+            :clearable="!isDay"
+            :placeholder="isDay ? '选择患者' : '全部患者'"
+            ><ElOption
+              v-for="p in patientOptions"
+              :key="p.id"
+              :value="p.id"
+              :label="p.name + ' · ' + p.code" /></ElSelect
+        ></ElFormItem>
+        <ElFormItem label="药品"
+          ><ElSelect
+            :teleported="false"
+            v-model="filters.drug"
+            filterable
+            clearable
+            placeholder="全部药品"
+            ><ElOption v-for="n in names" :key="n" :value="n" /></ElSelect
+        ></ElFormItem>
+      </template>
+      <template #more>
+        <ElFormItem v-if="!isDay" label="任务范围">
+          <ElSelect
+            :teleported="false"
+            v-model="filters.period"
+            :empty-values="[null, undefined]"
+            @change="filters.status = ''"
+          >
+            <ElOption label="按服药日期" value="" />
+            <ElOption v-for="(count, period) in periods" :key="period" :value="period">
+              <div class="flex items-center justify-between gap-2">
+                <span>{{ period }}</span>
+                <span :class="period === '已逾期' && count ? 'text-danger' : 'text-g-600'">{{
+                  count
+                }}</span>
+              </div>
+            </ElOption>
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem label="提醒送达"
+          ><ElSelect :teleported="false" v-model="filters.delivery" clearable placeholder="全部状态"
+            ><ElOption v-for="s in deliveries" :key="s" :value="s" /></ElSelect
+        ></ElFormItem>
+        <ElFormItem label="负责药师">
+          <ElSelect
+            :teleported="false"
+            v-model="filters.owner"
+            clearable
+            placeholder="全部负责药师"
+          >
+            <ElOption v-for="s in state.staff" :key="s" :value="s" />
+          </ElSelect>
+        </ElFormItem>
+        <ElButton v-if="state.staff.includes(state.actor)" @click="filters.owner = state.actor"
+          >我负责的</ElButton
+        >
+      </template>
+      <template v-if="!filters.period" #tabs>
+        <button
+          v-for="s in statuses"
+          :key="s"
+          type="button"
+          :aria-pressed="filters.status === s"
+          @click="filters.status = s"
+        >
+          {{ s || '全部' }} <span>{{ count(s) }}</span>
+        </button>
+      </template>
+      <template #actions>
+        <ElRadioGroup :model-value="view" @update:model-value="switchMode"
+          ><ElRadioButton value="list">全部任务</ElRadioButton
+          ><ElRadioButton value="day">患者时间表</ElRadioButton></ElRadioGroup
+        >
+      </template>
+      <template #extra>
+        <ScheduleDate v-if="!filters.period" />
+        <ElTag v-else closable @close="filters.period = ''">{{ filters.period }}</ElTag>
+        <small class="xz-muted">当前时间 {{ state.clock }}</small>
+      </template>
+      <template v-if="isDay" #content>
+        <template v-if="filters.patientId">
+          <div class="xz-split schedule-patient">
+            <PersonLabel :id="filters.patientId" />
+            <div class="xz-line">
+              <ElButton link type="primary" @click="clearStatus">全部时点</ElButton>
+              <ElButton link type="primary" @click="profile(filters.patientId, '用药计划')"
+                >查看长期计划</ElButton
+              >
+            </div>
+          </div>
+          <DaySchedule :rows="visible" />
+        </template>
+        <ElEmpty
+          v-else
+          :description="patientOptions.length ? '选择患者后查看该日时间表' : '没有符合条件的患者'"
+        />
       </template>
       <ElTableColumn label="时间" min-width="87"
         ><template #default="{ row }"
@@ -136,7 +137,7 @@
             device(row.deviceId)?.code
           }}</button
           ><span v-else>未绑定</span>
-          <small :class="{ 'xz-warn': problem(row) }">{{
+          <small :class="{ 'xz-warn': hasDeliveryIssue(row) }">{{
             row.status === '已暂停' ? '已暂停' : row.delivery
           }}</small>
         </template></ElTableColumn
@@ -191,15 +192,16 @@
   import PersonLabel from '../modules/PersonLabel.vue'
   import ScheduleDate from '../modules/ScheduleDate.vue'
   import DaySchedule from '../modules/DaySchedule.vue'
-  import { editableTask, useCarePage, needsReview, taskColors } from '../model'
+  import { editableTask, useCarePage, needsReview, taskColors, hasDeliveryIssue } from '../model'
   import { matchesPatient } from '../services'
   import type { Task } from '../api'
   defineOptions({ name: 'CareTasks' })
-  const { restored, state, person, device, showDevice, profile, showTask, pause, refresh } =
+  const { restored, grid, state, person, device, showDevice, profile, showTask, pause, refresh } =
     useCarePage()
   const route = useRoute()
-  const view = ref(String(route.query.view || 'list')),
+  const view = toRef(grid, 'view'),
     query = ref('')
+  const isDay = computed(() => view.value === 'day')
   const filters = reactive({
     period: String(route.query.period || ''),
     owner: String(route.query.owner || ''),
@@ -211,6 +213,29 @@
   if (restored) {
     Object.assign(filters, restored.filters)
     query.value = restored.keyword
+  }
+  const patientOptions = computed(() =>
+    isDay.value && query.value
+      ? state.value.patients.filter((p) => matchesPatient(state.value, p, query.value))
+      : state.value.patients
+  )
+  let lastPatientId: number | undefined
+  function applyKeyword(value: string) {
+    query.value = value
+    if (!isDay.value) return
+    if (!value) {
+      filters.patientId ??= lastPatientId
+      lastPatientId = undefined
+      return
+    }
+    if (patientOptions.value.some((p) => p.id === filters.patientId)) return
+    if (filters.patientId) lastPatientId = filters.patientId
+    filters.patientId = patientOptions.value.length === 1 ? patientOptions.value[0].id : undefined
+    clearStatus()
+  }
+  function changePatient() {
+    if (isDay.value) clearStatus()
+    else filters.drug = ''
   }
   const statuses = ['', '优先处理', '待核实', '待跟进', '待提醒', '已服用', '未服用', '已暂停']
   const periods = computed(() => {
@@ -241,17 +266,6 @@
         .map((t) => t.drug)
     )
   ])
-  const problem = (t: Task) =>
-    [
-      '待同步',
-      '同步失败',
-      '发送失败',
-      '设备离线',
-      '无设备',
-      '授权受限',
-      '下发中',
-      '等待回执'
-    ].includes(t.delivery)
   function matchesFilter(t: Task) {
     const p = person(t.patientId)
     return (
@@ -263,7 +277,9 @@
       matchesPatient(state.value, p, query.value)
     )
   }
-  const matches = computed(() => options.value.filter(matchesFilter))
+  const matches = computed(() =>
+    isDay.value && !filters.patientId ? [] : options.value.filter(matchesFilter)
+  )
   watch([() => route.query.taskId, () => state.value?.date], ([id]) => {
     if (!id || route.path !== '/tasks' || state.value?.date !== route.query.date) return
     const target = state.value.tasks.find((t) => t.id === id)
@@ -277,8 +293,8 @@
   const count = (s: string) => subset(s).length
   const visible = computed(() => subset(filters.status))
   let previous: { filters: typeof filters; keyword: string; date: string } | undefined
-  function switchMode() {
-    if (view.value === 'day') {
+  function switchMode(value: string | number | boolean | undefined) {
+    if (value === 'day') {
       previous = { filters: { ...filters }, keyword: query.value, date: state.value.date }
       const first = visible.value[0]
       const selected = filters.patientId || first?.patientId
@@ -291,8 +307,11 @@
       if (state.value.date !== previous.date) refresh(previous.date)
       previous = undefined
     } else reset()
+    grid.keyword = query.value
+    view.value = value === 'day' ? 'day' : 'list'
   }
   function reset() {
+    lastPatientId = undefined
     Object.assign(filters, {
       period: '',
       owner: '',
@@ -304,7 +323,7 @@
     query.value = ''
   }
   function clearStatus() {
-    Object.assign(filters, { status: '', drug: '', delivery: '' })
+    Object.assign(filters, { status: '', drug: '', delivery: '', owner: '' })
   }
   watch(
     () => route.fullPath,
@@ -312,6 +331,7 @@
       if (route.path === '/tasks') {
         previous = undefined
         reset()
+        grid.keyword = ''
         filters.period = String(route.query.period || '')
         filters.owner = String(route.query.owner || '')
         filters.patientId = Number(route.query.patientId) || undefined
@@ -323,14 +343,28 @@
     }
   )
 </script>
-<style scoped>
-  .period-picker :deep(.el-radio-button__inner) {
-    padding-inline: 10px;
+
+<style scoped lang="scss">
+  .task-grid :deep(#art-table-header .xz-line > span.xz-muted) {
+    min-width: 3.75em;
   }
-  .period-picker span {
-    font-variant-numeric: tabular-nums;
+  .schedule-patient {
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--xz-line);
   }
-  .period-picker :deep(.el-radio-button:not(.is-active)) .late {
-    color: var(--xz-red);
+  :deep(.schedule-list .xz-time) {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  @container list (max-width: 735px) {
+    :deep(.schedule-list .xz-record) {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+    :deep(.schedule-list .xz-record > .xz-line:last-child) {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
   }
 </style>

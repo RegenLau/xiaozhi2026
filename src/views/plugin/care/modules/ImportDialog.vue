@@ -1,7 +1,7 @@
 <template>
   <ElDialog
     :model-value="true"
-    :title="his ? 'HIS 同步' : '批量导入' + ui.importType"
+    :title="'批量导入' + ui.importType"
     align-center
     class="xz-archive"
     width="690px"
@@ -9,36 +9,28 @@
     @close="ui.importType = ''"
   >
     <div class="xz-body">
-      <p class="xz-hint">{{
-        his
-          ? '已登记的处方会自动跳过，请核对待同步的档案。'
-          : '只使用虚构资料，文件在本机解析。支持 XLSX、XLS 和 CSV，首行为表头，最多 100 行。'
-      }}</p>
-      <template v-if="!his">
-        <p class="xz-record">{{ headers.join('、') }}</p>
-        <small v-if="devices"
-          >兼容旧药盒表，首列可为设备 SN。类型自动填药盒，可在下方核对并补充默认别名。</small
-        >
-        <div class="xz-line mt-3"
-          ><input type="file" accept=".xlsx,.xls,.csv" @change="loadFile" /><ElButton
-            link
-            type="primary"
-            @click="download"
-            >下载模板</ElButton
-          ></div
-        >
-        <ElInput
-          v-model="csv"
-          type="textarea"
-          :rows="3"
-          class="mt-3"
-          :placeholder="'也可直接粘贴 CSV 内容，每行一条，不含表头'"
-          @input="parseCsv"
-        />
-      </template>
-      <div class="xz-label"
-        >待{{ his ? '同步' : '导入' }} {{ rows.length }} {{ devices ? '台' : '位' }}</div
+      <p class="xz-hint"
+        >只使用虚构资料，文件在本机解析。支持 XLSX、XLS 和 CSV，首行为表头，最多 100 行。</p
       >
+      <p class="xz-record">{{ headers.join('、') }}</p>
+      <small v-if="devices">仅支持小智音箱。首列也可使用设备 SN，可在下方补充别名。</small>
+      <div class="xz-line mt-3"
+        ><input type="file" accept=".xlsx,.xls,.csv" @change="loadFile" /><ElButton
+          link
+          type="primary"
+          @click="download"
+          >下载模板</ElButton
+        ></div
+      >
+      <ElInput
+        v-model="csv"
+        type="textarea"
+        :rows="3"
+        class="mt-3"
+        :placeholder="'也可直接粘贴 CSV 内容，每行一条，不含表头'"
+        @input="parseCsv"
+      />
+      <div class="xz-label">待导入 {{ rows.length }} {{ devices ? '台' : '位' }}</div>
       <div class="import-preview"
         ><div v-for="(r, i) in rows" :key="i" class="xz-line"
           ><span>{{ i + 1 }} {{ r.join(' · ') }}</span
@@ -58,33 +50,24 @@
         :disabled="!!problem || !rows.length || loading"
         :loading="busy"
         @click="submit"
-        >{{ his ? '确认同步' : '确认导入' }}</ElButton
+        >确认导入</ElButton
       ></template
     >
   </ElDialog>
 </template>
 <script setup lang="ts">
   import { useCare } from '../model'
-  import type { ImportDevice } from '../api'
-  const { ui, state, save, busy } = useCare()
-  const devices = ui.importType === '设备',
-    his = ui.importType === '模拟 HIS'
+  const { ui, save, busy } = useCare()
+  const devices = ui.importType === '设备'
   const headers = devices
     ? ['设备编号', '设备类型', '别名', '在线状态', '电量', '固件版本']
     : ['姓名', '性别', '年龄', '手机号', '处方编号']
-  const rows = ref<string[][]>(
-    his
-      ? state.value.his
-          .filter((r) => !state.value.prescriptions.some((p) => p.number === r.rx))
-          .map((r) => [r.name, r.gender, String(r.age), r.phone, r.rx])
-      : []
-  )
+  const rows = ref<string[][]>([])
   const csv = ref(''),
     err = ref(''),
     loading = ref(false)
   const problem = computed(() => {
     if (err.value) return err.value
-    if (his && !rows.value.length) return '示例档案均已同步'
     if (rows.value.length > 100) return '一次最多导入 100 条'
     const seen = new Set<string>()
     for (const [i, row] of rows.value.entries()) {
@@ -92,7 +75,7 @@
       if (devices) {
         if (
           !/^[A-Za-z0-9-]{4,32}$/.test(a) ||
-          !['音箱', '药盒'].includes(b) ||
+          !['音箱', '小智音箱'].includes(b) ||
           !c ||
           (d && !['离线', '在线'].includes(d)) ||
           (e && (!/^\d{1,3}%?$/.test(e) || parseInt(e) > 100))
@@ -121,8 +104,8 @@
         .slice(1)
         .map((r) => [
           r[0],
-          '药盒',
-          col(r, ['别名', '设备别名']) || '药盒 ' + r[0],
+          col(r, ['设备类型', '类型']) || '音箱',
+          col(r, ['别名', '设备别名']) || '小智音箱 ' + r[0],
           col(r, ['在线', '在线状态', '状态']),
           col(r, ['电量', '剩余电量']),
           col(r, ['固件', '固件版本', '版本']),
@@ -184,7 +167,7 @@
             headers.join(',') +
             '\n' +
             (devices
-              ? 'DEMO-3001,药盒,示例设备,离线,85%,1.8.2'
+              ? 'XZ-3001,音箱,小智音箱 01,离线,,2.3.1'
               : '示例患者,女,56,13900006999,DEMO-688')
         ],
         { type: 'text/csv' }
@@ -200,11 +183,11 @@
       ? await save(
           'devices/import/save',
           {
-            rows: rows.value.map(([code, kind, alias, online, battery, version, sn, mac]) => ({
+            rows: rows.value.map(([code, , alias, online, battery, version, sn, mac]) => ({
               sn,
               mac,
               code: code.toUpperCase(),
-              kind: kind as ImportDevice['kind'],
+              kind: '音箱' as const,
               alias,
               online: online === '在线',
               battery: battery ? parseInt(battery) : null,
@@ -216,7 +199,6 @@
       : await save(
           'patients/import/save',
           {
-            source: ui.importType,
             rows: rows.value.map(([name, gender, age, phone, rx]) => ({
               name,
               gender,

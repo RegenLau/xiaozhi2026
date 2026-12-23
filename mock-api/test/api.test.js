@@ -299,6 +299,14 @@ describe('SaiAdmin 6.x Mock API', () => {
     assert.match(events, /exec-completed/)
   })
 
+  test('removes the consent menu and management route for the full administrator', async () => {
+    const menu = await request('/core/system/menu', authenticated())
+    assert.doesNotMatch(JSON.stringify(menu.body.data), /CareConsent|\/consent|知情同意/)
+    const response = await request('/app/care/consent/manage', authenticated({ method: 'PUT' }))
+    assert.equal(response.status, 404)
+    assert.equal(response.body.code, 404)
+  })
+
   test('reports unmapped API contracts explicitly', async () => {
     const response = await request('/core/not-real', authenticated())
     assert.equal(response.status, 404)

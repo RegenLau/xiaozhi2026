@@ -46,14 +46,14 @@
                 :label="p.name + ' · ' + p.code"
             /></ElSelect>
           </div>
-          <ElCheckbox v-if="scanned" v-model="checked">③ 已核对示例患者信息及处方编号</ElCheckbox>
+          <ElCheckbox v-if="scanned" v-model="checked">③ 已确认示例患者信息及处方编号</ElCheckbox>
           <p v-if="scanned" class="xz-hint"
             >{{ form.name }} · {{ form.rx }}
             {{ device(scanId || 0)?.kind === '音箱' ? ' · 将同时绑定小程序' : '' }}</p
           >
         </div>
         <p v-if="mode === '手动建档' && scanned" class="xz-warn"
-          >已保留扫码资料和设备。手动建档不会绑定小程序，请核对资料。</p
+          >已保留扫码资料和设备。手动建档不会绑定小程序，请确认资料。</p
         >
       </template>
       <ElTabs v-model="section" class="mt-3">
@@ -102,24 +102,6 @@
               ><ElSelect v-model="form.firstPharmacist"
                 ><ElOption v-for="s in state.staff" :key="s" :value="s" /></ElSelect
             ></ElFormItem>
-            <ElFormItem label="知情同意"
-              ><ElSelect :disabled="!can(816)" v-model="form.consentStatus"
-                ><ElOption
-                  v-for="s in ['待确认', '已确认', '已撤回']"
-                  :disabled="s === '已确认' && !policy?.enabled"
-                  :key="s"
-                  :value="s" /></ElSelect
-              ><small
-                >V{{ policy?.version }} ·
-                {{ policy?.enabled ? policy?.ends.join('、') : '协议已停用' }}</small
-              ></ElFormItem
-            >
-            <ElFormItem
-              v-if="form.consentStatus === '已撤回' && original?.consentStatus !== '已撤回'"
-              label="撤回原因"
-              required
-              ><ElInput v-model="reason" maxlength="180"
-            /></ElFormItem>
             <ElFormItem label="关注状态"
               ><ElCheckbox v-model="form.focus">设为重点关注</ElCheckbox></ElFormItem
             >
@@ -241,33 +223,17 @@
     focus: false,
     history: '',
     allergy: '',
-    consent: false,
     document: '',
     birthday: '',
     diagnosis: '',
     past: '',
     firstPharmacist: state.value.staff[0],
     pharmacist: state.value.staff[0],
-    consentStatus: '待确认',
     ...original,
     family: original?.family.map((f) => ({ ...f })) || ([] as Family[]),
     routine: [...(original?.routine || state.value.routine)]
   })
   const binding = ref({ devices: ui.preselected ? [ui.preselected] : [], primary: ui.preselected })
-  const reason = ref('')
-  const policy = computed(() =>
-    state.value.agreements.find(
-      (a) =>
-        a.ends.includes('患者端') &&
-        (original
-          ? a.version === original.policy
-          : binding.value.devices.length
-            ? binding.value.devices.some((id) =>
-                a.devices.includes(device(id)?.kind === '音箱' ? '小智音箱' : '智慧药盒')
-              )
-            : a.devices.length === 2)
-    )
-  )
   const similar = computed(() =>
     state.value.patients.filter(
       (p) =>
@@ -321,19 +287,18 @@
     const p = person(id)!
     const scanMode = mode.value === '扫码建档'
     if (scanMode && (!checked.value || !scanned.value))
-      return ElMessage.warning('请先完成扫码和处方核对')
+      return ElMessage.warning('请先完成扫码和处方确认')
     if (
       p.name !== form.name.trim() ||
       p.phone !== form.phone ||
       (form.document && p.document && p.document !== form.document)
     )
-      return ElMessage.warning('患者资料不一致，请先核对身份')
+      return ElMessage.warning('患者资料不一致，请先确认身份')
     const ids = [...linked(id).map((d) => d.id), ...binding.value.devices]
-    if (new Set(ids.map((i) => device(i)?.kind)).size !== ids.length)
-      return ElMessage.warning('已有同类设备，请从档案更换设备')
+    if (ids.length > 1) return ElMessage.warning('已绑定音箱，请从患者档案更换')
     if (
       !(await confirmAction(
-        '核对 ' + p.name + ' · ' + p.code + '，关联所选设备，保留已有主设备与档案资料。',
+        '确认 ' + p.name + ' · ' + p.code + '，关联所选音箱，保留已有档案资料。',
         '复用已有档案',
         '确认绑定'
       ))
@@ -379,16 +344,10 @@
             family: current.family,
             contact: current.contact
           }
-    if (
-      part.consentStatus === '已撤回' &&
-      current.consentStatus !== '已撤回' &&
-      !reason.value.trim()
-    )
-      return ElMessage.warning('请填写撤回原因')
     if (part.age === undefined) return ElMessage.warning('请补充年龄')
     await save(
       'patients/update',
-      { ...part, age: part.age, section: section.value, reason: reason.value },
+      { ...part, age: part.age, section: section.value },
       section.value + '已保存'
     )
   }
@@ -458,7 +417,7 @@
       (!scanned.value || !checked.value || !binding.value.devices.includes(scanId.value!))
     ) {
       section.value = '基本档案'
-      return ElMessage.warning('请完成扫码、核对处方并保留所选设备')
+      return ElMessage.warning('请完成扫码、确认处方并保留所选设备')
     }
     if (!original && form.routine.some((v, i) => !v || (i > 0 && v <= form.routine[i - 1]))) {
       section.value = '生活作息'
@@ -468,26 +427,15 @@
       section.value = '家属与联系人'
       return ElMessage.warning('请补充联系人姓名、关系和手机号')
     }
-    if (
-      form.consentStatus === '已撤回' &&
-      original?.consentStatus !== '已撤回' &&
-      !reason.value.trim()
-    )
-      return ElMessage.warning('请填写撤回原因')
     const main = form.family.find((f) => f.primary)
     const body = {
       ...form,
       birthday: form.birthday || '',
       age: form.age,
-      contact: main ? main.name + '（' + main.relation + '）' : '',
-      consent: form.consentStatus === '已确认'
+      contact: main ? main.name + '（' + main.relation + '）' : ''
     }
     const result = original
-      ? await save(
-          'patients/update',
-          { ...body, id: original.id, reason: reason.value },
-          '档案已更新'
-        )
+      ? await save('patients/update', { ...body, id: original.id }, '档案已更新')
       : await save(
           'patients/save',
           {

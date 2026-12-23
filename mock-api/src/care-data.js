@@ -12,8 +12,7 @@ export const careMenus = [
   [805, 0, '设备管理', 'CareDevices', 'devices', 'ri:device-line'],
   [812, 0, '消息与对话', 'CareCommunication', 'communication', 'ri:chat-3-line', true],
   [808, 812, '提醒消息', 'CareMessages', 'messages', 'ri:notification-3-line'],
-  [809, 812, '对话记录', 'CareConversations', 'conversations', 'ri:chat-history-line'],
-  [813, 3, '知情同意书设置', 'CareConsent', 'consent', 'ri:file-shield-2-line']
+  [809, 812, '对话记录', 'CareConversations', 'conversations', 'ri:chat-history-line']
 ].map(([id, parent, title, code, path, icon, group], i) => [
   id,
   parent,
@@ -59,34 +58,31 @@ export function createCareState() {
     phone: '1390000' + (i === 11 ? 1111 : 1101 + i),
     contact: i % 3 ? '' : name.slice(0, 1) + '女士（女儿）',
     allergy: '',
-    consent: i < 9,
     rx: i < 10 ? 'RX-' + (617201 + i) : '',
     primary: 0,
     created: shiftDay(today, -35 + i),
     pharmacist: i % 3 === 1 ? '林药师' : '周药师'
   }))
   const devices = []
-  for (const kind of ['音箱', '药盒']) {
-    const owners = kind === '音箱' ? [1, 2, 4, 5, 7, 9, 10, 0, 0, 0] : [1, 3, 4, 6, 8, 9, 0, 0, 0]
-    owners.forEach((patientId, i) => {
-      const id = devices.length + 1
-      const online = ![3, 8, 12, 18].includes(id)
-      const patient = patients.find((p) => p.id === patientId)
-      if (patient && (!patient.primary || patient.id === 4)) patient.primary = id
-      devices.push({
-        id,
-        kind,
-        code: (kind === '音箱' ? 'XZ' : 'YH') + '-' + (1001 + i),
-        patientId,
-        alias: (kind === '音箱' ? '小智音箱' : '智慧药盒') + ' ' + String(i + 1).padStart(2, '0'),
-        version: kind === '音箱' ? '2.3.1' : '1.8.2',
-        online,
-        battery: kind === '药盒' ? 94 - i * 7 : null,
-        bound: patientId ? shiftDay(today, -23 + i) : '',
-        heartbeat: online ? '10:29' : '昨日 21:36'
-      })
+  const owners = [1, 2, 4, 5, 7, 9, 10, 0, 0, 0, 0, 3, 0, 6, 8]
+  owners.forEach((patientId, i) => {
+    const id = i + 1
+    const online = ![8, 12, 13].includes(id)
+    const patient = patients.find((p) => p.id === patientId)
+    if (patient) patient.primary = id
+    devices.push({
+      id,
+      kind: '音箱',
+      code: 'XZ-' + (1001 + i),
+      patientId,
+      alias: '小智音箱 ' + String(id).padStart(2, '0'),
+      version: '2.3.1',
+      online,
+      battery: null,
+      bound: patientId ? shiftDay(today, -23 + i) : '',
+      heartbeat: online ? '10:29' : '昨日 21:36'
     })
-  }
+  })
   const catalog = [
     '苯磺酸氨氯地平片',
     '阿托伐他汀钙片',
@@ -170,12 +166,10 @@ export function createCareState() {
       diagnosis: p.history,
       firstPharmacist: staff[0],
       past: i === 0 ? '曾做过白内障手术' : '',
-      allergy: i === 0 ? '示例过敏原 A · 皮疹' : '',
+      allergy: i === 0 ? '青霉素 · 皮疹' : '',
       routine: [...routine],
-      signed: p.consent ? p.created : '',
-      consentStatus: p.consent ? '已确认' : '待确认',
       archived: false,
-      source: i % 2 ? '药盒档案' : '小智档案',
+      source: '小智档案',
       family:
         i % 3 === 0 || i === 1
           ? [
@@ -188,7 +182,7 @@ export function createCareState() {
               }
             ]
           : [],
-      memories: i === 0 ? ['偏好使用普通话沟通', '习惯在家人陪同时核对计划'] : [],
+      memories: i === 0 ? ['偏好使用普通话沟通', '习惯在家人陪同时查看计划'] : [],
       health:
         i < 3
           ? [
@@ -209,7 +203,7 @@ export function createCareState() {
                 text: [
                   '希望把午间提醒稍微提前。',
                   '早上没有听到音箱的提醒。',
-                  '药盒的网络连接不稳定。',
+                  '音箱的网络连接不稳定。',
                   '药品快用完了，想确认剩余量。'
                 ][i]
               }
@@ -264,10 +258,6 @@ export function createCareState() {
       handler: ''
     }
   ]
-  const his = [
-    { name: '示例患者甲', age: 58, gender: '女', phone: '13900006781', rx: 'DEMO-HIS-101' },
-    { name: '示例患者乙', gender: '男', phone: '13900006782', age: 61, rx: 'DEMO-HIS-102' }
-  ]
   return {
     today,
     clock: '10:30',
@@ -283,7 +273,6 @@ export function createCareState() {
     drafts: [],
     versions: [],
     shortages,
-    his,
     nextPatient: 13,
     nextPlan: 11,
     nextDraft: 1,

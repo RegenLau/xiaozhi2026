@@ -7,10 +7,10 @@ export function displayLabel(value?: string) {
 
 export const labels = ['晨间血压', '晚间血压', '空腹血糖']
 export const unit = (label: string) => (label === '空腹血糖' ? 'mmol/L' : 'mmHg')
-export const healthSources = ['药师录入', '患者自报', '家属代录', '小智音箱', '智慧药盒']
-export const stockSources = ['药师登记', '患者上报', '家属上报', '智慧药盒', '小智音箱']
-export const messageTypes = ['用药提醒', '漏服提醒', '复诊提醒', '缺药提醒', '药盒离线', '系统提醒']
-export const channels = ['患者端', '家属端', '医药师站内', '小智音箱', '智慧药盒']
+export const healthSources = ['药师录入', '患者自报', '家属代录', '小智音箱']
+export const stockSources = ['药师登记', '患者上报', '家属上报', '小智音箱']
+export const messageTypes = ['用药提醒', '漏服提醒', '复诊提醒', '缺药提醒', '音箱离线', '系统提醒']
+export const channels = ['患者端', '家属端', '医药师站内', '小智音箱']
 export function statusStats(statuses: string[]) {
   return [{ text: '全部记录' }, ...statuses.map((value) => ({ text: value, key: 'status', value }))]
 }

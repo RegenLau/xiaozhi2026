@@ -29,7 +29,7 @@
             :rows="3"
             maxlength="200"
             show-word-limit
-            placeholder="记录核对或联系情况"
+            placeholder="记录复测或联系情况"
         /></template>
       </template>
       <ElForm v-else label-position="top">
@@ -123,7 +123,7 @@
           h.at.startsWith(form.date)
       )
     )
-      return '同日、同来源已有该测量值，请核对'
+      return '同日、同来源已有该测量值，请检查'
     return ''
   }
   const future = (day: Date) => day > new Date(state.value.today + 'T23:59:59')
@@ -133,7 +133,7 @@
   async function submit() {
     if (!form.patientId) return ElMessage.warning('请选择患者')
     if (row.value && !note.value.trim()) return ElMessage.warning('请填写响应说明')
-    if (!row.value && rows.some((r) => errorFor(r))) return ElMessage.warning('请核对标记的测量值')
+    if (!row.value && rows.some((r) => errorFor(r))) return ElMessage.warning('请检查标记的测量值')
     const items = rows
       .filter((r) => r.first || r.second)
       .map((r) => ({

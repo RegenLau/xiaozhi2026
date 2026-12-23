@@ -9,9 +9,7 @@
   >
     <div class="xz-body desk">
       <header class="xz-split">
-        <div class="xz-line"
-          ><ElButton text :icon="Back" @click="close">返回列表</ElButton><h2>患者用药安排</h2></div
-        >
+        <DetailHeading title="患者用药安排" level="h2" back-label="返回用药计划" @back="close" />
         <ElButton text :icon="Close" aria-label="关闭用药安排" @click="close" />
       </header>
       <aside>
@@ -74,7 +72,7 @@
           </div>
           <div class="xz-split device">
             <span
-              >主提醒 · {{ deviceName(main) }} {{ main?.code }}
+              >提醒设备 · {{ deviceName(main) }} {{ main?.code }}
               <span v-if="main" :class="['xz-dot', main.online ? 'green' : 'orange']">{{
                 main.online ? '在线' : '离线'
               }}</span></span
@@ -147,7 +145,8 @@
   </ElDrawer>
 </template>
 <script setup lang="ts">
-  import { Search, Close, ArrowRight, Back } from '@element-plus/icons-vue'
+  import { Search, Close, ArrowRight } from '@element-plus/icons-vue'
+  import DetailHeading from '../modules/DetailHeading.vue'
   import { useCare, deviceName, displayDay, needsTaskAction } from '../model'
   import DaySchedule from '../modules/DaySchedule.vue'
   import PlanShelf from '../modules/PlanShelf.vue'

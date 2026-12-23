@@ -1,7 +1,19 @@
 <template>
   <div class="art-full-height">
     <!-- 搜索面板 -->
+    <SettingsSearch
+      v-if="careSettings"
+      section="role"
+      v-model="searchForm"
+      :rows="data"
+      :params="searchParams"
+      :total="pagination.total"
+      :list="api.list"
+      @search="handleSearch"
+      @reset="resetSearchParams"
+    />
     <TableSearch
+      v-else
       v-model="searchForm"
       @search="handleSearch"
       @reset="resetSearchParams"
@@ -12,12 +24,18 @@
       <ArtTableHeader v-model:columns="columnChecks" :loading="loading" @refresh="refreshData">
         <template #left>
           <ElSpace wrap>
-            <ElButton v-permission="'core:role:save'" @click="showDialog('add')" v-ripple>
+            <ElButton
+              :type="careSettings ? 'primary' : 'default'"
+              v-permission="'core:role:save'"
+              @click="showDialog('add')"
+              v-ripple
+            >
               <template #icon>
                 <ArtSvgIcon icon="ri:add-fill" />
               </template>
-              新增
+              {{ careSettings ? '新增角色' : '新增' }}
             </ElButton>
+            <span v-if="careSettings" class="text-sm text-g-600">共 {{ pagination.total }} 个</span>
           </ElSpace>
         </template>
       </ArtTableHeader>
@@ -102,6 +120,7 @@
   import { useTable } from '@/hooks/core/useTable'
   import { useSaiAdmin } from '@/composables/useSaiAdmin'
   import api from '@/api/system/role'
+  import SettingsSearch, { useCareSettings } from '@/views/plugin/care/modules/SettingsSearch.vue'
   import TableSearch from './modules/table-search.vue'
   import EditDialog from './modules/edit-dialog.vue'
   import PermissionDialog from './modules/permission-dialog.vue'
@@ -122,6 +141,7 @@
     refreshData()
   }
   // 搜索表单
+  const careSettings = useCareSettings()
   const searchForm = ref({
     name: undefined,
     code: undefined,

@@ -1,91 +1,85 @@
 <template>
-  <CareFrame :title="id ? '患者详情' : '患者档案'">
-    <template #actions>
-      <template v-if="id"
-        ><ElButton v-if="!returnPoint" @click="go('patients')">返回患者列表</ElButton></template
-      >
-      <template v-else
-        ><ElButton @click="ui.importType = '模拟 HIS'">HIS 同步</ElButton
-        ><ElButton @click="ui.importType = '患者'">批量导入</ElButton
-        ><ElButton v-permission="'care:manage'" type="primary" :icon="Plus" @click="startIntake()"
-          >新增患者</ElButton
-        ></template
-      >
-    </template>
+  <CareFrame :hide-title="!id" :title="id ? '患者详情' : '患者档案'">
     <PatientProfile v-if="id" :id="id" :key="id" />
     <div v-show="!id" class="patient-list">
-      <div class="xz-strip">
-        <button
-          v-for="v in summaries"
-          :key="v.title"
-          :class="{ selected: v.selected }"
-          @click="v.action"
-          ><span>{{ v.title }}</span
-          ><b>{{ v.count }}</b></button
-        >
-      </div>
       <CareGrid
         section="patients"
         :hidden="!!id"
+        :more-count="extra.filter((f) => filters[f.key]).length"
         :filters="filters"
-        hint="姓名、手机号、患者 / 处方 / 设备编号"
+        hint="姓名、手机号、患者/处方/设备编号"
         label="患者列表"
         unit="位"
         @reset="setFilter()"
       >
         <template #filter>
-          <ElSelect
-            v-for="f in options"
-            :key="f.key"
-            v-model="filters[f.key]"
-            :placeholder="f.name"
-            clearable
-            style="width: 126px"
-            ><ElOption v-for="o in f.choices" :key="o" :value="o"
-          /></ElSelect>
+          <ElFormItem v-for="f in options.slice(0, 2)" :key="f.key" :label="f.name">
+            <ElSelect v-model="filters[f.key]" placeholder="全部" clearable>
+              <ElOption v-for="o in f.choices" :key="o" :value="o" />
+            </ElSelect>
+          </ElFormItem>
         </template>
-        <ElTableColumn label="患者信息" :min-width="compact ? 156 : 175" fixed="left">
+        <template v-if="extra.length" #more>
+          <ElFormItem v-for="f in extra" :key="f.key" :label="f.name">
+            <ElSelect v-model="filters[f.key]" placeholder="全部" clearable>
+              <ElOption v-for="o in f.choices" :key="o" :value="o" />
+            </ElSelect>
+          </ElFormItem>
+        </template>
+        <template #tabs>
+          <button
+            v-for="v in summaries"
+            :key="v.title"
+            type="button"
+            :aria-pressed="v === activeTab"
+            @click="v.action"
+          >
+            {{ v.title }} <span>{{ v.count }}</span>
+          </button>
+        </template>
+        <template #actions>
+          <ElButton v-permission="'care:manage'" type="primary" :icon="Plus" @click="startIntake()"
+            >新增患者</ElButton
+          >
+          <ElButton @click="ui.importType = '患者'">批量导入</ElButton>
+        </template>
+        <ElTableColumn label="患者信息" :min-width="columnWidth(172, 152, 146)" fixed="left">
           <template #default="{ row }">
             <div class="patient-identity">
-              <PersonLabel :id="row.id" :detail="row.code" />
+              <PersonLabel :id="row.id" hide-detail />
               <span v-if="row.archived" class="xz-muted">已归档</span>
-              <ElButton
-                v-else-if="
-                  state.incoming.some((r) => r.patientId === row.id && r.status === '待核对')
-                "
-                link
-                type="warning"
-                @click="profile(row.id, '来源核对')"
-                >待核对</ElButton
-              >
             </div>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="性别" prop="gender" :width="compact ? 50 : 60" align="center" />
-        <ElTableColumn label="年龄" :width="compact ? 58 : 72" align="center">
+        <ElTableColumn label="性别" prop="gender" :min-width="columnWidth(70, 59, 52)" />
+        <ElTableColumn label="年龄" :min-width="columnWidth(84, 71, 64)">
           <template #default="{ row }">{{ row.age }}岁</template>
         </ElTableColumn>
-        <ElTableColumn label="手机号" :width="compact ? 112 : 140">
+        <ElTableColumn label="手机号" :min-width="columnWidth(136, 114, 106)">
           <template #default="{ row }">{{ maskPhone(row.phone) }}</template>
         </ElTableColumn>
-        <ElTableColumn label="绑定设备" :min-width="compact ? 124 : 139"
-          ><template #default="{ row }">
-            <div class="xz-line xz-devices" v-if="linked(row.id).length"
-              ><span
-                v-for="d in linked(row.id)"
-                :key="d.id"
-                :title="d.code"
-                :class="['xz-tag', row.primary === d.id ? 'blue' : '']"
-                >{{ d.kind }}{{ row.primary === d.id ? ' · 主' : '' }}</span
-              ></div
+        <ElTableColumn v-if="can(805)" label="绑定设备" :min-width="columnWidth(130, 112, 104)">
+          <template #default="{ row }">
+            <span
+              v-if="row.boundDevices?.[0]"
+              class="xz-tag blue"
+              :title="row.boundDevices[0].code"
+              >{{ deviceName(row.boundDevices[0]) }}</span
             >
-            <span class="xz-muted" v-else>未绑定</span
-            ><small v-if="row.primary">{{
-              primary(row.id)?.online ? '主设备在线' : '主设备离线'
-            }}</small>
-          </template></ElTableColumn
-        >
-        <ElTableColumn label="服药情况" :min-width="compact ? 100 : 116"
+            <span v-else class="xz-muted">—</span>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn v-if="can(805)" label="在线状态" :min-width="columnWidth(103, 84, 76)">
+          <template #default="{ row }">
+            <span
+              v-if="row.boundDevices?.[0]"
+              :class="['xz-dot', row.boundDevices[0].online ? 'green' : 'orange']"
+              >{{ row.boundDevices[0].online ? '在线' : '离线' }}</span
+            >
+            <span v-else class="xz-muted">—</span>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="服药情况" :min-width="columnWidth(122, 101, 100)"
           ><template #default="{ row }">
             <span v-if="tasksFor(row.id).length"
               >{{ tasksFor(row.id).filter((t) => t.status === '已服用').length }} /
@@ -94,23 +88,8 @@
             <small v-if="person(row.id)">近 7 天 {{ currentRatio(person(row.id)!) }}</small>
           </template></ElTableColumn
         >
-        <ElTableColumn label="知情同意" :width="compact ? 82 : 105">
-          <template #default="{ row }">
-            <button
-              type="button"
-              :class="
-                row.consent
-                  ? 'xz-muted'
-                  : ['xz-dot', row.consentStatus === '已撤回' ? 'red' : 'orange']
-              "
-              @click="ui.agreementId = row.id"
-            >
-              {{ row.consentStatus }}
-            </button>
-          </template>
-        </ElTableColumn>
-        <ElTableColumn prop="pharmacist" label="管理药师" :width="compact ? 80 : 108" />
-        <ElTableColumn label="操作" fixed="right" :width="compact ? 178 : 201"
+        <ElTableColumn prop="pharmacist" label="管理药师" :min-width="columnWidth(94, 80, 74)" />
+        <ElTableColumn label="操作" fixed="right" :width="columnWidth(192, 176, 164)"
           ><template #default="{ row }">
             <ElButton link type="primary" @click="profile(row.id)">详情</ElButton>
             <template v-if="!row.archived">
@@ -128,53 +107,75 @@
   </CareFrame>
 </template>
 <script setup lang="ts">
+  import { matchesPatient } from '../services'
   import { Plus } from '@element-plus/icons-vue'
   import { useMediaQuery } from '@vueuse/core'
-  import { useCarePage, maskPhone, currentRatio } from '../model'
+  import { useCarePage, maskPhone, currentRatio, deviceName } from '../model'
   import CareFrame from '../modules/CareFrame.vue'
   import CareGrid from '../modules/CareGrid.vue'
   import PersonLabel from '../modules/PersonLabel.vue'
   import PatientProfile from '../modules/PatientProfile.vue'
   defineOptions({ name: 'CarePatients' })
   const compact = useMediaQuery('(max-width: 1439px)')
+  const narrow = useMediaQuery('(max-width: 1279px)')
+  const columnWidth = (regular: number, medium: number, small: number) =>
+    narrow.value ? small : compact.value ? medium : regular
   const {
     state,
+    grid,
     startIntake,
-    linked,
     patientPlan,
     restored,
     can,
-    returnPoint,
     profile,
     person,
     ui,
     tasksFor,
-    binding,
-    go,
-    primary
+    binding
   } = useCarePage()
   const route = useRoute()
   const id = computed(() => Number(route.query.profile) || 0)
   const filters = reactive({
     status: '',
+    online: '',
     focus: '',
     archive: String(route.query.archive || ''),
     family: '',
-    consent: String(route.query.consent || ''),
     risk: String(route.query.risk || '')
   })
   if (restored) Object.assign(filters, restored.filters)
-  const options = [
-    { key: 'status', name: '设备绑定', choices: ['未绑定', '单设备', '双设备'] },
-    { key: 'archive', name: '管理状态', choices: ['管理中', '已归档'] },
-    { key: 'family', name: '家属绑定', choices: ['已绑定', '未绑定'] },
-    { key: 'consent', name: '知情同意', choices: ['已确认', '待确认', '已撤回'] }
+  const deviceFilters = [
+    { key: 'status', name: '设备绑定', choices: ['已绑定', '未绑定'] },
+    { key: 'online', name: '在线状态', choices: ['在线', '离线'] }
   ] as const
+  const options = computed(
+    () =>
+      [
+        ...(can(805) ? deviceFilters : []),
+        { key: 'archive', name: '管理状态', choices: ['管理中', '已归档'] },
+        { key: 'family', name: '家属绑定', choices: ['已绑定', '未绑定'] }
+      ] as const
+  )
+  const extra = computed(() => options.value.slice(2))
   function setFilter(status = '', focus = '', risk = '', archive = '') {
-    Object.assign(filters, { status, focus, risk, archive, consent: '', family: '' })
+    Object.assign(filters, { status, focus, risk, archive, online: '', family: '' })
   }
   const summaries = computed(() => {
-    const people = state.value.patients
+    const people = state.value.patients.filter((p) => matchesPatient(state.value, p, grid.keyword))
+    const deviceSummaries = [
+      {
+        title: '已绑定设备',
+        count: people.filter((p) => p.primary).length,
+        selected: filters.status === '已绑定',
+        action: () => setFilter('已绑定')
+      },
+      {
+        title: '未绑定设备',
+        count: people.filter((p) => !p.primary).length,
+        selected: filters.status === '未绑定',
+        action: () => setFilter('未绑定')
+      }
+    ]
     return [
       {
         title: '全部患者',
@@ -194,18 +195,7 @@
         selected: !!filters.risk,
         action: () => setFilter('', '', '1')
       },
-      {
-        title: '双设备绑定',
-        count: people.filter((p) => linked(p.id).length === 2).length,
-        selected: filters.status === '双设备',
-        action: () => setFilter('双设备')
-      },
-      {
-        title: '未绑定设备',
-        count: people.filter((p) => !p.primary).length,
-        selected: filters.status === '未绑定',
-        action: () => setFilter('未绑定')
-      },
+      ...(can(805) ? deviceSummaries : []),
       {
         title: '已归档',
         count: people.filter((p) => p.archived).length,
@@ -214,6 +204,7 @@
       }
     ]
   })
+  const activeTab = computed(() => summaries.value.find((v) => v.selected))
 </script>
 <style scoped>
   .patient-identity {
@@ -223,6 +214,9 @@
     flex-wrap: wrap;
   }
   @media (max-width: 1439px) {
+    .patient-list :deep(.xz-list-search input::placeholder) {
+      font-size: 13px;
+    }
     .patient-list :deep(.xz-grid .el-table .cell) {
       padding-inline: 6px;
     }
@@ -236,8 +230,29 @@
     .patient-identity {
       gap: 5px;
     }
+    .patient-identity :deep(.el-button) {
+      padding-inline: 0;
+    }
     .patient-list :deep(.xz-grid .el-table .el-button + .el-button) {
       margin-left: 5px;
+    }
+  }
+  @media (max-width: 1279px) {
+    .patient-list :deep(.xz-grid.xz-box) {
+      padding-inline: 14px;
+    }
+    .patient-list :deep(.xz-grid .el-table .cell) {
+      padding-inline: 5px;
+    }
+    .patient-list :deep(.xz-grid .el-table .el-button.is-link) {
+      padding-inline: 1px;
+    }
+    .patient-list :deep(.xz-avatar) {
+      width: 26px;
+      height: 26px;
+    }
+    .patient-identity {
+      gap: 3px;
     }
   }
 </style>

@@ -10,9 +10,7 @@ import {
   familyAction,
   listExceptions,
   preserveSlots,
-  authorized,
   deviceFields,
-  agreementFor,
   settle
 } from './care-flow.js'
 import { failure, nextId, paginate, success, formatDateTime } from './helpers.js'
@@ -42,20 +40,16 @@ import {
 
 function planSync(c, p) {
   const person = find(c.patients, p.patientId)
-  const d = c.devices.find((x) => x.id === person.primary)
-  return !d
-    ? '无设备'
-    : !authorized(c, person, d)
-      ? '授权受限'
-      : !d.online
-        ? '待同步'
-        : p.syncIssue || '已同步'
+  const d = c.devices.find((x) => x.id === person.primary && x.patientId === person.id)
+  if (!d) return '无设备'
+  return d.online ? p.syncIssue || '已同步' : '待同步'
 }
 function schedule(c, date) {
   const rows = []
   for (const plan of c.plans) {
     if (date < plan.start || date > plan.end) continue
     const person = find(c.patients, plan.patientId)
+    const sync = planSync(c, plan)
     plan.meds.forEach((med, index) => {
       for (const time of med.times) {
         const id = [date, plan.id, index, time].join('/')
@@ -78,7 +72,7 @@ function schedule(c, date) {
           spec: med.spec || '',
           freq: med.times.length,
           method: '未打卡',
-          delivery: planSync(c, plan) === '已同步' ? '待发送' : planSync(c, plan),
+          delivery: sync === '已同步' ? '待发送' : sync,
           time,
           status: '待提醒',
           note: '',
@@ -130,8 +124,8 @@ function seedHistory(c) {
             i === 0 && person.id === 6
               ? [
                   { time: '08:30:00', text: '首次发送失败' },
-                  { time: '08:30:15', text: '重试成功，药盒已接收' },
-                  { time: '08:32:04', text: '药盒打卡，患者确认服用' },
+                  { time: '08:30:15', text: '重试成功，音箱已接收' },
+                  { time: '08:32:04', text: '音箱语音确认服用' },
                   { time: '08:32:06', text: '收到重复打卡，保留在同一次任务中' }
                 ]
               : undefined
@@ -147,14 +141,7 @@ function seedHistory(c) {
             freq: med.times.length,
             spec: med.spec || '',
             delivery: deliveryFailed ? '发送失败' : i === 0 && !d.online ? '设备离线' : '已送达',
-            method:
-              pending || follow
-                ? '未打卡'
-                : status === '未服用'
-                  ? '人工核实'
-                  : d.kind === '药盒'
-                    ? '药盒打卡'
-                    : '音箱语音',
+            method: pending || follow ? '未打卡' : status === '未服用' ? '人工核实' : '音箱语音',
             time,
             status,
             changed: false,
@@ -168,9 +155,7 @@ function seedHistory(c) {
                     ? d.online
                       ? '已提醒，暂无打卡反馈'
                       : '设备离线，未收到回执'
-                    : d.kind === '药盒'
-                      ? '药盒打卡 · 患者确认'
-                      : '音箱语音确认',
+                    : '音箱语音确认',
             note,
             ...(follow
               ? {
@@ -200,7 +185,6 @@ function snapshot(c, date, access) {
     routine,
     drafts,
     versions,
-    his,
     revision,
     clock,
     today
@@ -222,9 +206,7 @@ function snapshot(c, date, access) {
       .filter(
         (t) =>
           ['待核实', '待跟进', '未服用'].includes(t.status) ||
-          (['无设备', '待同步', '同步失败', '授权受限', '下发中', '等待回执'].includes(
-            t.delivery
-          ) &&
+          (['无设备', '待同步', '同步失败', '下发中', '等待回执'].includes(t.delivery) &&
             t.status === '待提醒')
       )
       .map((t) => t.patientId)
@@ -241,7 +223,6 @@ function snapshot(c, date, access) {
     plans: c.plans.map((p) => ({ ...p, sync: planSync(c, p) })),
     timeline: c.timeline,
     prescriptions: c.prescriptions,
-    incoming: c.incoming,
     pendingReview: unverified(c),
     followUps: followUps(c).map((t) => ({ ...t, period: followPeriod(c, t) })),
     planImpact: Object.fromEntries(
@@ -269,7 +250,6 @@ function snapshot(c, date, access) {
     drafts,
     versions,
     ...serviceSnapshot(c, access),
-    his,
     revision,
     clock,
     today,
@@ -284,14 +264,13 @@ function logDevice(d, patientId, text) {
 }
 function bind(c, patientId, ids, primary) {
   const p = activePatient(c, patientId)
-  check(Array.isArray(ids) && ids.length <= 2, '每类设备最多绑定一台')
+  check(Array.isArray(ids) && ids.length <= 1, '一位患者只能绑定一台音箱')
   const devices = ids.map((id) => find(c.devices, id))
-  check(new Set(devices.map((d) => d.kind)).size === ids.length, '每类设备最多绑定一台')
   check(
     devices.every((d) => !d.patientId || d.patientId === patientId),
     '设备已被占用'
   )
-  check(ids.length ? ids.includes(primary) : primary === 0, '请选择一台已绑定的主提醒设备')
+  check(ids.length ? ids.includes(primary) : primary === 0, '请选择已绑定的音箱')
   for (const d of c.devices) {
     if (d.patientId === p.id && !ids.includes(d.id)) {
       logDevice(d, p.id, '解除绑定')
@@ -312,10 +291,6 @@ function bind(c, patientId, ids, primary) {
       d.periods.push({ patientId: p.id, start: formatDateTime(), end: '' })
       note(c, p.id, c.operator, '绑定 ' + d.code)
     }
-    if (d.patientId === p.id && primary !== p.primary) {
-      if (primary === d.id) logDevice(d, p.id, '设为主提醒设备')
-      else if (p.primary === d.id) logDevice(d, p.id, '改为辅助设备')
-    }
   }
   if (p.primary !== primary)
     for (const v of c.plans.filter((v) => v.patientId === p.id && v.end >= c.today))
@@ -325,14 +300,9 @@ function bind(c, patientId, ids, primary) {
       c,
       p.id,
       c.operator,
-      '主提醒设备 · ' + (devices.find((d) => d.id === primary)?.code || '未指定')
+      '提醒音箱 · ' + (devices.find((d) => d.id === primary)?.code || '未指定')
     )
   p.primary = primary
-  const policy = agreementFor(c, p, '患者端')
-  if (p.consent && p.signedVersion && policy?.version !== p.signedVersion)
-    Object.assign(p, { consent: false, consentStatus: '待确认', signed: '' })
-  for (const f of p.family)
-    if (f.authorized && agreementFor(c, p, '家属端')?.version !== f.version) f.authorized = false
 }
 
 function validateRoutine(r) {
@@ -375,7 +345,6 @@ function patientWrite(c, b, isNew) {
     birthday = '',
     document = '',
     family = [],
-    consent = false,
     pharmacist = '周药师',
     firstPharmacist = pharmacist
   } = b
@@ -398,7 +367,7 @@ function patientWrite(c, b, isNew) {
     [rx, contact, allergy, history, past, diagnosis, document].every(
       (x) => typeof x === 'string' && x.length <= 200
     ),
-    '请核对档案字段长度'
+    '请检查档案字段长度'
   )
   check(
     c.staff.includes(pharmacist) &&
@@ -414,31 +383,18 @@ function patientWrite(c, b, isNew) {
   )
   check(!family.length || family.filter((f) => f.primary).length === 1, '请选择一名主要联系人')
   check(new Set(family.map((f) => f.phone)).size === family.length, '家属手机号不能重复')
-  for (const f of family) {
-    const prev = old?.family.find((v) => v.phone === f.phone && v.name === f.name)
-    delete f.authorized
-    delete f.invited
-    delete f.version
-    if (prev) {
-      f.authorized = !!(prev.authorized && prev.bound && f.bound)
-      f.version = prev.version
-      f.invited = !!(prev.invited && !f.bound)
-    }
-  }
   const id = isNew ? c.nextPatient++ : old.id
   check(
     !c.patients.some(
       (p) => !p.deleted && p.id !== id && p.name === name.trim() && p.phone === phone
     ),
-    '已有同名同手机号患者，请核对已有档案'
+    '已有同名同手机号患者，请检查已有档案'
   )
   check(
     !document.trim() ||
       !c.patients.some((p) => !p.deleted && p.id !== id && p.document === document.trim()),
-    '证件号已登记，请核对已有档案'
+    '证件号已登记，请检查已有档案'
   )
-  const status = b.consentStatus || (consent ? '已确认' : '待确认')
-  check(['已确认', '待确认', '已撤回'].includes(status), '请选择授权状态')
   const info = {
     name: name.trim(),
     gender,
@@ -453,12 +409,19 @@ function patientWrite(c, b, isNew) {
     diagnosis,
     birthday,
     document: document.trim(),
-    family,
+    family: family.map(({ name, phone, relation, primary, bound }) => {
+      const prev = old?.family.find((f) => f.phone === phone && f.name === name)
+      return {
+        name,
+        phone,
+        relation,
+        primary,
+        bound: !!bound && (isNew || !!prev?.bound),
+        ...(prev?.invited && !prev.bound ? { invited: true } : {})
+      }
+    }),
     pharmacist,
     firstPharmacist,
-    consent: status === '已确认',
-    consentStatus: status,
-    signed: status === '已确认' ? old?.signed || c.today : '',
     updated: formatDateTime()
   }
   if (old) {
@@ -482,7 +445,7 @@ function patientWrite(c, b, isNew) {
     bind(c, id, b.devices || [], b.primary || 0)
     if (b.scanId) {
       const d = find(c.devices, b.scanId)
-      check(d.patientId === id && b.checked, '请核对扫码资料与绑定设备')
+      check(d.patientId === id && b.checked, '请检查扫码资料与绑定设备')
       if (d.kind === '音箱') {
         d.mini = true
         logDevice(d, id, '扫码绑定小程序')
@@ -497,12 +460,12 @@ function patientWrite(c, b, isNew) {
 // 档案、设备、处方和可选方案在同一份模拟状态上校验，通过后才整体提交。
 function saveIntake(c, b) {
   const { devices, primary, deviceId, scanId, evidence, plan } = b
-  check(Array.isArray(devices), '请核对所选设备')
+  check(Array.isArray(devices), '请检查所选设备')
   check(
     !deviceId || (devices.includes(deviceId) && !find(c.devices, deviceId).patientId),
     '请保留本次待分配设备，或返回设备管理重新选择'
   )
-  check(!scanId || (devices.includes(scanId) && b.checked), '请核对扫码信息并保留设备')
+  check(!scanId || (devices.includes(scanId) && b.checked), '请检查扫码信息并保留设备')
   const rx = String(b.rx || '').trim()
   if (evidence) {
     check(
@@ -530,7 +493,7 @@ function saveIntake(c, b) {
         [d.facility, d.department, d.prescriber, d.diagnosis].every(
           (s) => typeof s === 'string' && s.length <= 200
         ),
-      '请核对处方日期与开方信息'
+      '请检查处方日期与开方信息'
     )
   }
   let id = b.id
@@ -541,7 +504,7 @@ function saveIntake(c, b) {
         b.name === p.name &&
         b.phone === p.phone &&
         (!b.document || !p.document || b.document === p.document),
-      '请先核对已有患者身份'
+      '请先确认已有患者身份'
     )
     const previous = c.devices.filter((d) => d.patientId === p.id)
     if (devices.length) {
@@ -550,7 +513,7 @@ function saveIntake(c, b) {
         '追加处方不能解除原设备，请从档案管理绑定'
       )
       bind(c, id, devices, primary)
-    } else check(!primary && !deviceId, '请核对主设备')
+    } else check(!primary && !deviceId, '请检查绑定音箱')
     if (scanId && find(c.devices, scanId).kind === '音箱') {
       const d = find(c.devices, scanId)
       d.mini = true
@@ -580,7 +543,7 @@ function saveIntake(c, b) {
               !evidence.original.some((item) => item.name === m.name) ||
               m.confirmed === true)
         ),
-      '请逐项核对识别药品的剂量与提醒安排'
+      '请逐项确认识别药品的剂量与提醒安排'
     )
     changePlan(
       c,
@@ -638,7 +601,7 @@ function patientAction(c, b) {
     return
   }
   if (b.action === 'reuse') {
-    check(b.checked, '请先核对患者身份')
+    check(b.checked, '请先确认患者身份')
     bind(c, p.id, b.devices, b.primary)
     if (b.scanId) {
       const d = find(c.devices, b.scanId)
@@ -646,50 +609,10 @@ function patientAction(c, b) {
       if (d.kind === '音箱') d.mini = true
     }
     if (b.number) {
-      recordRx(c, p, b.number.trim(), '扫码核对', b.actor)
+      recordRx(c, p, b.number.trim(), '扫码录入', b.actor)
       p.rx = b.number.trim()
     }
     return p.id
-  }
-  if (b.action === 'merge') {
-    const v = find(c.incoming, b.sourceId)
-    check(
-      v.patientId === p.id && v.status === '待核对' && v.document === p.document && b.confirmed,
-      '请核对档案标识及来源'
-    )
-    check(['保留当前', '采用来源'].includes(b.choice), '请选择保留方案')
-    const current = currentPlan(c, p.id, c.today)
-    v.previous = {
-      name: p.name,
-      phone: p.phone,
-      rx: p.rx,
-      diagnosis: p.diagnosis,
-      meds: structuredClone(current?.meds || [])
-    }
-    v.reviewedBy = b.actor
-    v.reviewedAt = formatDateTime()
-    if (b.useDiagnosis) p.diagnosis = v.diagnosis
-    recordRx(c, p, v.rx, v.source, b.actor)
-    if (b.choice === '采用来源') {
-      check(current, '请先核对当前方案')
-      p.rx = v.rx
-      changePlan(
-        c,
-        {
-          ...current,
-          start: c.today,
-          meds: v.meds,
-          rx: v.rx,
-          title: '药盒导入计划',
-          dispatch: true,
-          reason: '双源核对'
-        },
-        true
-      )
-    }
-    v.status = b.choice
-    note(c, p.id, b.actor, '关联原档 ' + v.original + ' · ' + v.status)
-    return
   }
   if (b.action === 'archive') {
     check(
@@ -715,7 +638,7 @@ function patientAction(c, b) {
     )
     p.archived = true
   } else if (b.action === 'memory') {
-    check(Array.isArray(b.memories) && b.memories.every((m) => validText(m, 180)), '请核对记忆内容')
+    check(Array.isArray(b.memories) && b.memories.every((m) => validText(m, 180)), '请检查记忆内容')
     check(new Set(b.memories).size === b.memories.length, '记忆内容重复')
     p.memories = b.memories
   } else if (b.action === 'syncMemory') {
@@ -724,7 +647,7 @@ function patientAction(c, b) {
     const shortage = find(c.shortages, b.shortageId)
     check(
       shortage.patientId === p.id && !shortage.note && validText(b.note, 180),
-      '请核对缺药记录并填写处理结果'
+      '请检查缺药记录并填写处理结果'
     )
     closeReport(shortage, b.note, b.actor)
   } else if (b.action === 'routine') {
@@ -783,7 +706,7 @@ function normalizeMed(m, routine) {
       slots.every(
         (s) => s && validText(s.guide, 60) && timeOk(s.time) && s.time === slotTime(s, routine)
       ),
-    '请核对用法、提醒时间与作息设置'
+    '请检查用法、提醒时间与作息设置'
   )
   slots.sort((a, b) => a.time.localeCompare(b.time))
   const times = slots.map((s) => s.time)
@@ -834,7 +757,7 @@ function changePlan(c, b, edit) {
         start <= shiftDay(old.end, 1),
       '调整日期不能跨过原计划，请新建后续计划'
     )
-    check(!b.baseUpdated || b.baseUpdated === old.updated, '原方案已变更，请重新核对草稿')
+    check(!b.baseUpdated || b.baseUpdated === old.updated, '原方案已变更，请重新检查草稿')
     closePlan(c, old, shiftDay(start, -1), b.reason || '调整方案')
   }
   check(
@@ -846,19 +769,8 @@ function changePlan(c, b, edit) {
     check(draft.patientId === patientId, '草稿不属于该患者')
     c.drafts = c.drafts.filter((v) => v.id !== draft.id)
   }
-  if (b.primary !== undefined && b.reason !== '作息调整') {
-    check(
-      b.primary === patient.primary || start === c.today,
-      '后续计划沿用患者主设备，不能提前切换'
-    )
-    if (b.primary !== patient.primary)
-      bind(
-        c,
-        patient.id,
-        c.devices.filter((d) => d.patientId === patient.id).map((d) => d.id),
-        b.primary
-      )
-  }
+  if (b.primary !== undefined && b.reason !== '作息调整')
+    check(b.primary === patient.primary, '绑定音箱已变更，请刷新计划后再保存')
   const version =
     Math.max(
       0,
@@ -898,7 +810,7 @@ function changePlan(c, b, edit) {
       ).length,
     0
   )
-  check(created.firstCount > 0 || start < end, '此周期内没有可生成的任务，请核对生效日期和提醒时间')
+  check(created.firstCount > 0 || start < end, '此周期内没有可生成的任务，请检查生效日期和提醒时间')
   c.plans.push(created)
   if (old && start === c.today)
     for (const s of c.shortages.filter((r) => r.planId === old.id && r.status !== '已处理')) {
@@ -914,7 +826,7 @@ function changePlan(c, b, edit) {
     const keys = schedule(c, date)
       .filter((t) => t.patientId === patientId)
       .map((t) => t.drug + '@' + t.time)
-    check(new Set(keys).size === keys.length, '保留的临时安排与新计划重叠，请核对调整时间')
+    check(new Set(keys).size === keys.length, '保留的临时安排与新计划重叠，请检查调整时间')
   }
   note(
     c,
@@ -941,7 +853,7 @@ function planAction(c, b) {
         v.meds.length <= 15 &&
         validText(v.title, 40) &&
         v.patientId === p.id,
-      '请核对草稿内容'
+      '请检查草稿内容'
     )
     if (v.baseId) check(find(c.plans, v.baseId).patientId === p.id, '原计划无效')
     const id = b.id || c.nextDraft++
@@ -967,10 +879,9 @@ function planAction(c, b) {
     note(c, p.id, b.actor, '停用计划 · ' + plan.title)
   } else if (b.action === 'sync') {
     check(
-      c.devices.some((d) => d.id === p.primary && d.online),
-      '请先连接主设备'
+      c.devices.some((d) => d.id === p.primary && d.patientId === p.id && d.online),
+      '请先连接音箱'
     )
-    check(authorized(c, p, find(c.devices, p.primary)), '请先核对患者授权')
     const steps = { 下发中: '等待回执', 等待回执: b.fail ? '同步失败' : '' }
     plan.syncIssue = b.step ? (steps[plan.syncIssue] ?? '下发中') : ''
     note(c, p.id, b.actor, plan.title + ' · ' + (plan.syncIssue || '设备已回执'))
@@ -1000,7 +911,7 @@ function taskWrite(c, b) {
         ['已服用', '未服用'].includes(target.status) &&
           ['已服用', '未服用'].includes(b.status) &&
           validText(b.reason, 200),
-        '请核对原记录并填写更正原因'
+        '请检查原记录并填写更正原因'
       )
       record('更正前 · ' + target.status, (target.note || target.feedback) + ' · ' + b.reason)
     } else check(['待核实', '待跟进'].includes(target.status), '任务已处理或尚未到期，请刷新')
@@ -1033,9 +944,7 @@ function taskWrite(c, b) {
   } else if (action === 'retry') {
     check(
       ['待核实', '待跟进'].includes(target.status) &&
-        ['发送失败', '设备离线', '同步失败', '授权受限', '下发中', '等待回执'].includes(
-          target.delivery
-        ),
+        ['发送失败', '设备离线', '同步失败', '下发中', '等待回执'].includes(target.delivery),
       '该任务无需重试'
     )
     const d = find(c.devices, target.deviceId)
@@ -1043,7 +952,7 @@ function taskWrite(c, b) {
       d.online &&
         d.patientId === target.patientId &&
         find(c.patients, d.patientId).primary === d.id,
-      '原设备离线或主设备已变更，请人工核实'
+      '原音箱离线或已换机，请人工核实'
     )
     Object.assign(patch, {
       delivery: '已送达',
@@ -1053,7 +962,6 @@ function taskWrite(c, b) {
         { time: at, text: '模拟重试已送达' }
       ]
     })
-    check(authorized(c, find(c.patients, d.patientId), d), '请核对患者授权和主设备适用范围')
     recordDelivery(c, id, b.actor)
     record('重试提醒', '沿用原任务，未新增服药次数')
   } else {
@@ -1125,13 +1033,13 @@ function deviceWrite(c, b, edit) {
     return d.id
   }
   check(
-    ['音箱', '药盒'].includes(kind) && /^[A-Z0-9-]{4,32}$/.test(code || ''),
+    kind === '音箱' && /^[A-Z0-9-]{4,32}$/.test(code || ''),
     '设备编号为 4 至 32 位字母、数字或短横线'
   )
   check(!c.devices.some((d) => d.code === code), '设备编号已存在 ' + code)
   check(
     b.battery == null || (Number.isInteger(b.battery) && b.battery >= 0 && b.battery <= 100),
-    '请核对电量'
+    '请检查电量'
   )
   const d = {
     id: nextId(c.devices),
@@ -1181,22 +1089,23 @@ function deviceAction(c, b) {
     d.lastAction = '模拟连通测试通过 · ' + formatDateTime()
   } else if (b.action === 'upgrade') {
     check(d.online, '请先恢复设备连接')
-    const version = d.kind === '药盒' ? '1.9.0' : '2.4.0'
+    const version = '2.4.0'
     check(d.version !== version, '已是最新版本')
     d.version = version
     d.lastAction = '模拟升级成功 · ' + formatDateTime()
   } else if (b.action === 'refreshMemory') {
-    check(d.kind === '音箱' && d.patientId && d.online, '请核对音箱绑定和在线状态')
+    check(d.kind === '音箱' && d.patientId && d.online, '请检查音箱绑定和在线状态')
     d.memoryRead = formatDateTime()
   } else if (b.action === 'clear') {
-    check(d.kind === '音箱' && d.patientId, '请核对设备')
+    check(d.kind === '音箱' && d.patientId, '请检查设备')
     d.memories = []
   } else check(false, '未知操作')
 }
-function list(c, section, q) {
+function list(c, section, q, access) {
   const date = q.date || c.today
   check(dayOk(date), '日期无效')
-  const byPatient = (id) => c.devices.filter((d) => d.patientId === id)
+  const patientDevices = Map.groupBy(c.devices, (d) => d.patientId)
+  const byPatient = (id) => patientDevices.get(id) || []
   const person = (id) => c.patients.find((p) => p.id === id)
   const search = (p) =>
     match(
@@ -1212,29 +1121,32 @@ function list(c, section, q) {
   const live = c.patients.filter((p) => !p.deleted)
   let rows
   if (section === 'patients') {
-    const snapshotPeople = snapshot(c, date).patients
-    rows = snapshotPeople.filter(
+    rows = snapshot(c, date, access).patients.filter(
       (p) =>
         search(p) &&
         (!q.focus || p.focus) &&
         (!q.risk || p.risk) &&
-        (!q.consent || p.consentStatus === q.consent) &&
         (!q.family || q.family === (p.family.some((f) => f.bound) ? '已绑定' : '未绑定')) &&
         (!q.archive || q.archive === (p.archived ? '已归档' : '管理中')) &&
-        status(['未绑定', '单设备', '双设备'][byPatient(p.id).length])
+        status(p.primary ? '已绑定' : '未绑定') &&
+        (!q.online || byPatient(p.id).some((d) => q.online === (d.online ? '在线' : '离线')))
     )
+    if (!access || access.includes(805)) {
+      rows = rows.map((p) => ({
+        ...p,
+        boundDevices: byPatient(p.id).map(({ id, code, kind, online }) => ({
+          id,
+          code,
+          kind,
+          online
+        }))
+      }))
+    }
   } else if (section === 'devices') {
     rows = c.devices.filter(
       (d) =>
         match(q.keyword, d.code, d.sn, d.mac, d.alias, person(d.patientId)?.name) &&
         (!q.kind || q.kind === d.kind) &&
-        (!q.role ||
-          q.role ===
-            (d.patientId
-              ? person(d.patientId)?.primary === d.id
-                ? '主提醒'
-                : '辅助设备'
-              : '待分配')) &&
         status(d.online ? '在线' : '离线') &&
         (!q.bound || q.bound === (d.patientId ? '已绑定' : '待分配'))
     )
@@ -1346,13 +1258,11 @@ function scoped(c, req) {
   for (const k of [
     'timeline',
     'prescriptions',
-    'incoming',
     'shortages',
     'plans',
     'messages',
     'health',
     'conversations',
-    'signatures',
     'memoryNodes',
     'versions',
     'drafts'
@@ -1412,7 +1322,7 @@ export function registerCare(app, state) {
         routine: [],
         memories: []
       }))
-      Object.assign(data, { timeline: [], prescriptions: [], incoming: [], his: [], examples: {} })
+      Object.assign(data, { timeline: [], prescriptions: [], examples: {} })
     }
     if (!has(803))
       Object.assign(data, {
@@ -1422,8 +1332,7 @@ export function registerCare(app, state) {
         versions: [],
         planImpact: {},
         products: [],
-        catalog: [],
-        incoming: []
+        catalog: []
       })
     if (!has(804)) {
       Object.assign(data, { tasks: [], followUps: [], pendingReview: [], week: [] })
@@ -1434,11 +1343,6 @@ export function registerCare(app, state) {
     }
     if (!has(805)) data.devices = []
     if ([802, 803, 804, 805, 806, 807, 808, 809].some((id) => !has(id))) data.timeline = []
-    if (has(802))
-      data.patients.forEach((p) => {
-        p.policy = agreementFor(c, p, '患者端')?.version
-        p.familyPolicy = agreementFor(c, p, '家属端')?.version
-      })
     return data
   }
   const base = '/app/care/'
@@ -1461,7 +1365,7 @@ export function registerCare(app, state) {
     app.get(
       base + section + '/index',
       handle((req) => {
-        const result = list(scoped(state.care, req), section, req.query)
+        const result = list(scoped(state.care, req), section, req.query, req.careAccess)
         if (section === 'plans' && req.careAccess && !req.careAccess.includes(802))
           result.data = result.data.map(
             ({ id, code, name, status, plan, drafts, sync, future }) => ({
@@ -1562,7 +1466,7 @@ export function registerCare(app, state) {
         }
         delete c.overrides[t.id]
         const p = find(c.patients, t.patientId)
-        const channel = d ? (d.kind === '音箱' ? '小智音箱' : '智慧药盒') : '未绑定'
+        const channel = d ? '小智音箱' : '未绑定'
         const base = {
           patientId: t.patientId,
           taskId: t.id,
@@ -1613,12 +1517,11 @@ export function registerCare(app, state) {
       return scanExamples(state.care).prescription
     })
   )
-  for (const section of ['health', 'shortages', 'messages', 'conversations', 'consent']) {
-    if (section !== 'consent')
-      app.get(
-        base + section + '/index',
-        handle((req) => serviceList(scoped(state.care, req), section, req.query))
-      )
+  for (const section of ['health', 'shortages', 'messages', 'conversations']) {
+    app.get(
+      base + section + '/index',
+      handle((req) => serviceList(scoped(state.care, req), section, req.query))
+    )
     write('put', section + '/manage', (c, b) => serviceWrite(section, c, b, taskWrite))
   }
   app.post(
@@ -1629,7 +1532,7 @@ export function registerCare(app, state) {
       const rows = scoped(state.care, req).conversations.filter(
         (r) => r.patientId === patientId && ids.includes(r.id)
       )
-      check(rows.length === ids.length, '请核对导出范围')
+      check(rows.length === ids.length, '请检查导出范围')
       return rows
     })
   )
@@ -1645,7 +1548,7 @@ export function registerCare(app, state) {
           ...row,
           devices: [],
           primary: 0,
-          source: b.source === '模拟 HIS' ? '模拟 HIS' : '批量导入'
+          source: '批量导入'
         },
         true
       )

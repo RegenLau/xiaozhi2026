@@ -49,7 +49,7 @@
         <template v-else-if="step === 1">
           <div class="xz-split mb-3">
             <b>{{
-              existing ? '核对已有档案' : receipt ? '核对处方中的患者信息' : '录入患者信息'
+              existing ? '确认已有档案' : receipt ? '确认处方中的患者信息' : '录入患者信息'
             }}</b>
             <span v-if="receipt" class="xz-tag blue">处方含 {{ receipt.meds.length }} 种药品</span>
             <ElButton v-else-if="!existing" link type="primary" @click="fillScan"
@@ -66,7 +66,7 @@
                 >取消关联</ElButton
               >
             </div>
-            <p>沿用原档案资料和知情同意状态，本次仅追加处方、设备或用药计划。</p>
+            <p>沿用原档案资料，本次仅追加处方、设备或用药计划。</p>
           </div>
           <ElForm label-position="top" class="xz-formgrid patient-form">
             <template v-if="!existing">
@@ -110,7 +110,7 @@
             /></ElFormItem>
           </ElForm>
           <div v-if="similar.length && !existing" class="xz-callout">
-            <b>发现可能已有的档案</b><p>请核对姓名和手机号，共用手机号不会自动合并。</p>
+            <b>发现可能已有的档案</b><p>请确认姓名和手机号，共用手机号不会自动合并。</p>
             <div class="xz-split mt-2" v-for="p in similar" :key="p.id">
               <span
                 >{{ p.name }} · {{ p.code }} · {{ p.gender }} · {{ p.age }} 岁 ·
@@ -123,7 +123,7 @@
               <span v-else class="xz-muted">身份信息不一致</span>
             </div>
           </div>
-          <p class="xz-warn" v-if="rxConflict">处方编号已登记，请核对后更换。</p>
+          <p class="xz-warn" v-if="rxConflict">处方编号已登记，请确认后更换。</p>
           <template v-if="!existing">
             <ElForm label-position="top" class="xz-formgrid patient-form">
               <ElFormItem label="管理药师"
@@ -200,25 +200,9 @@
             v-if="can(805) && speaker && !speaker.mini"
             :model-value="scanId === speaker.id"
             @change="scanId = $event ? speaker?.id : undefined"
-            >已核对患者信息，扫码绑定音箱小程序</ElCheckbox
+            >已确认患者信息，扫码绑定音箱小程序</ElCheckbox
           >
-          <div class="xz-label">知情同意</div>
-          <div v-if="existing" class="xz-hint"
-            >{{ existing.consentStatus }} · 如需修改，请到患者档案办理。</div
-          >
-          <div v-else class="xz-line">
-            <ElRadioGroup v-model="form.consentStatus" :disabled="!can(816)">
-              <ElRadio value="待确认">待确认</ElRadio>
-              <ElRadio value="已确认" :disabled="!policy?.enabled">已确认</ElRadio>
-            </ElRadioGroup>
-            <small v-if="policy"
-              >协议 V{{ policy.version }}{{ policy.enabled ? '' : ' · 已停用' }}</small
-            >
-          </div>
-          <div class="xz-callout mt-4"
-            ><b>{{ delivery }}</b
-            ><p>可仅保存档案和已录入的处方、设备，稍后再创建用药计划。</p></div
-          >
+          <p class="xz-hint mt-4">仅保存档案时会保留已录入的处方和设备，稍后可创建用药计划。</p>
         </template>
         <template v-else>
           <div class="xz-split mb-3"
@@ -302,7 +286,7 @@
   const nextLabel = computed(
     () =>
       [
-        receipt.value ? '下一步，核对患者信息' : '跳过，手动录入',
+        receipt.value ? '下一步，确认患者信息' : '跳过，手动录入',
         '下一步，设备绑定',
         '下一步，用药方案'
       ][step.value]
@@ -330,7 +314,6 @@
     history: '',
     past: '',
     allergy: '',
-    consentStatus: '待确认',
     family: [] as Family[],
     routine: [...state.value.routine]
   })
@@ -391,32 +374,10 @@
       scanId.value = undefined
     }
   )
-  const policy = computed(() =>
-    state.value.agreements.find(
-      (a) =>
-        a.ends.includes('患者端') &&
-        (binding.value.devices.length
-          ? binding.value.devices.some((id) => a.devices.includes(deviceName(device(id))))
-          : a.devices.length === 2)
-    )
-  )
-  watch(
-    () => policy.value?.version,
-    () => {
-      form.consentStatus = '待确认'
-    }
-  )
   const delivery = computed(() => {
     const d = device(binding.value.primary)
-    if (!d) return '未绑定主设备，计划暂不下发'
-    if (
-      identity.value.consentStatus !== '已确认' ||
-      !policy.value?.enabled ||
-      !policy.value.devices.includes(deviceName(d)) ||
-      (existing.value && existing.value.policy !== policy.value.version)
-    )
-      return '授权受限，确认知情同意后再下发'
-    return '主提醒 · ' + d.code + (d.online ? '，创建计划后下发' : '，离线待同步')
+    if (!d) return '未绑定音箱，计划暂不下发'
+    return '小智音箱 · ' + d.code + (d.online ? '，创建计划后下发' : '，离线待同步')
   })
   const rxConflict = computed(() => state.value.prescriptions.find((r) => r.number === form.rx))
   const similar = computed(() =>
@@ -434,7 +395,7 @@
   function reuse(p: Person) {
     if (!matches(p) || p.archived) return
     if (selected && linked(p.id).some((d) => d.kind === selected.kind))
-      return ElMessage.warning('该患者已绑定同类设备，请从档案更换设备')
+      return ElMessage.warning('该患者已绑定音箱，请从档案更换设备')
     existingId.value = p.id
     binding.value = initialBinding()
     Object.assign(plan.value, dates())
@@ -530,13 +491,13 @@
       )
         return '请填写姓名、性别、年龄和 11 位手机号'
       if (similar.value.some((p) => matches(p) || (form.document && p.document === form.document)))
-        return '已有相同身份的患者，请先核对并使用已有档案'
+        return '已有相同身份的患者，请先确认并使用已有档案'
       if (
         form.family.some((f) => !f.name || !f.relation || !/^1\d{10}$/.test(f.phone)) ||
         new Set(form.family.map((f) => f.phone)).size !== form.family.length
       ) {
         expanded.value = ['family']
-        return '请核对联系人姓名、关系和手机号，手机号不能重复'
+        return '请确认联系人姓名、关系和手机号，手机号不能重复'
       }
       if (form.routine.some((t, i) => !t || (i > 0 && t <= form.routine[i - 1]))) {
         expanded.value = ['routine']
@@ -544,7 +505,7 @@
       }
     }
     if ((receipt.value || context.patientId) && !form.rx) return '请填写处方编号'
-    if (rxConflict.value) return '该处方已登记，请核对处方编号'
+    if (rxConflict.value) return '该处方已登记，请确认处方编号'
   }
   function next() {
     if (step.value === 1) {
@@ -555,7 +516,7 @@
   }
   function invalidPlan() {
     if (!plan.value.title || plan.value.start < today || plan.value.end < plan.value.start)
-      return '请核对计划名称、生效日期和结束日期'
+      return '请确认计划名称、生效日期和结束日期'
     if (
       schedules(existingId.value).some(
         (v) => v.end >= plan.value.start && v.start <= plan.value.end
@@ -570,7 +531,7 @@
         content.value
           ?.querySelectorAll('.xz-medicine')
           [meds.value.indexOf(m)]?.scrollIntoView({ block: 'nearest' })
-        return '请核对「' + m.name + '」的识别结果'
+        return '请确认「' + m.name + '」的识别结果'
       }
     }
   }
@@ -603,14 +564,12 @@
               document: p.document,
               focus: p.focus,
               allergy: p.allergy,
-              history: p.history,
-              consentStatus: p.consentStatus
+              history: p.history
             }
           : { ...form, birthday: form.birthday || '' }),
         age: p.age!,
         rx: form.rx,
         contact: main ? main.name + '（' + main.relation + '）' : '',
-        consent: p.consentStatus === '已确认',
         ...(can(805) ? binding.value : { devices: [], primary: 0 }),
         deviceId: context.deviceId,
         scanId: scanId.value,

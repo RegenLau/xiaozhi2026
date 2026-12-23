@@ -18,6 +18,11 @@ export const needsTaskAction = (t: Task) => needsReview(t.status) || !!t.followO
 export const editableTask = (t: Task, state: CareState) =>
   ['待提醒', '已暂停'].includes(t.status) &&
   (t.date > state.today || (t.date === state.today && t.time > state.clock))
+export const planSyncStatuses = ['已同步', '待同步', '同步失败', '无设备', '下发中', '等待回执']
+export const hasDeliveryIssue = (t: Task) =>
+  ['待同步', '同步失败', '发送失败', '设备离线', '无设备', '下发中', '等待回执'].includes(
+    t.delivery
+  )
 export const taskColors: Record<string, string> = {
   待核实: 'red',
   待跟进: 'orange',
@@ -31,8 +36,7 @@ export const displayDay = (s: string) => {
   return date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
 }
 export const maskPhone = (s: string) => s.replace(/^(\d{3})\d{4}/, '$1****')
-export const deviceName = (d?: Device) =>
-  d?.kind === '音箱' ? '小智音箱' : d ? '智慧药盒' : '未绑定'
+export const deviceName = (d?: Pick<Device, 'kind'>) => (d ? '小智音箱' : '未绑定')
 export const shortName = (p: Person) => p.name.slice(0, 1)
 export async function confirmAction(msg: string, title: string, button = '确认') {
   try {
@@ -56,18 +60,23 @@ const destinations: Record<string, string> = {
   shortages: '缺药上报',
   devices: '设备管理',
   messages: '提醒消息',
-  conversations: '对话记录',
-  consent: '知情同意书'
+  conversations: '对话记录'
 }
 type Origin = {
   url: string
   title: string
   filters: Record<string, unknown>
   keyword: string
+  view: string
   page: number
+  size: number
   scroll: number
 }
 const trail = new Map<string, Origin>()
+function scrollContainer() {
+  const main = document.getElementById('app-main')
+  return main && getComputedStyle(main).overflowY !== 'visible' ? main : document.scrollingElement
+}
 export const drugKey = (m: Pick<import('./api').Medicine, 'name' | 'spec' | 'maker' | 'pack'>) =>
   [m.name, m.spec || '', m.maker || '', m.pack || ''].join('|')
 export function useCarePage() {
@@ -81,15 +90,35 @@ export function useCarePage() {
   let counter = 0
   const state = computed(() => snapshot.value!)
   const returnPoint = computed(() => trail.get(String(route.query.fromKey || '')))
-  const restored = trail.get(String(route.query.resume || ''))
+  const backTitle = computed(
+    () =>
+      returnPoint.value?.title ||
+      (route.path === '/patients' && route.query.profile ? destinations.patients : '')
+  )
+  const resume = computed(() => trail.get(String(route.query.resume || '')))
+  const restored = resume.value
   const grid = reactive({
     filters: restored?.filters || ({} as Record<string, unknown>),
     keyword: restored?.keyword || '',
-    page: restored?.page || 1
+    view: restored?.view || String(route.query.view || 'list'),
+    page: restored?.page || 1,
+    size: restored?.size || 10,
+    loading: false
+  })
+  // 同路由切回列表时组件不会重新挂载，跨模块返回时则要等首批表格数据完成渲染。
+  let positioned: Origin | undefined
+  watchPostEffect((onCleanup) => {
+    const target = resume.value
+    if (!target?.scroll || target === positioned || !snapshot.value || grid.loading) return
+    const frame = requestAnimationFrame(() => {
+      positioned = target
+      scrollContainer()?.scrollTo({ top: target.scroll })
+    })
+    onCleanup(() => cancelAnimationFrame(frame))
   })
   function back() {
     const origin = returnPoint.value
-    if (!origin) return router.push('/patients')
+    if (!origin) return router.replace('/patients')
     const resolved = router.resolve(origin.url)
     return router.push({
       path: resolved.path,
@@ -105,7 +134,6 @@ export function useCarePage() {
     subject: 0,
     relatedTask: '',
     drug: '',
-    agreementId: 0,
     drawer: false,
     drawerTab: '档案',
     patientId: 0,
@@ -125,7 +153,7 @@ export function useCarePage() {
     planId: 0,
     draftId: 0,
     routineId: 0,
-    importType: '',
+    importType: '' as '' | '患者' | '设备',
     archiveTab: '基本档案',
     planPatient: 0,
     preselected: 0
@@ -170,6 +198,7 @@ export function useCarePage() {
   const tasksFor = (id: number) => state.value.tasks.filter((t) => t.patientId === id)
   const primary = (id: number) => device(person(id)?.primary || 0)
   function showPatient(id: number, tab = '档案') {
+    if (route.path === '/patients' && !route.query.profile) return profile(id)
     Object.assign(ui, { patientId: id, drawerTab: tab, drawer: true })
   }
   function startIntake(deviceId = 0, patientId = 0) {
@@ -203,6 +232,7 @@ export function useCarePage() {
   }
   function go(path: string, query: Record<string, string | number> = {}) {
     if (path === 'conversations' || path === 'messages') {
+      ui.drawer = false
       ui.deviceDetail = false
       ui.service = ''
     }
@@ -217,8 +247,10 @@ export function useCarePage() {
       title: route.query.profile ? '患者详情' : destinations[route.path.slice(1)],
       filters: JSON.parse(JSON.stringify(grid.filters)),
       keyword: grid.keyword,
+      view: grid.view,
       page: grid.page,
-      scroll: window.scrollY
+      size: grid.size,
+      scroll: scrollContainer()?.scrollTop || 0
     })
     return router.push({ path: '/' + path, query: { ...query, fromKey: key } })
   }
@@ -229,7 +261,7 @@ export function useCarePage() {
       p.focus ? '已取消重点关注' : '已标记为重点关注'
     )
   }
-  function profile(id: number, section = '基本档案') {
+  function profile(id: number, section = '患者概览') {
     ui.drawer = false
     ui.service = ''
     return go('patients', { profile: id, section })
@@ -279,7 +311,7 @@ export function useCarePage() {
   }
   const api = {
     back,
-    returnPoint,
+    backTitle,
     grid,
     restored,
     can,

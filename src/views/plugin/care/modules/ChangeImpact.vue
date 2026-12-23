@@ -2,7 +2,7 @@
   <div class="xz-record" v-loading="pending">
     <b>今日任务变化</b>
     <p v-if="failed" class="xz-warn"
-      >预览未通过，请核对时间或调整保留项。<ElButton link type="primary" @click="load"
+      >预览未通过，请检查时间或调整保留项。<ElButton link type="primary" @click="load"
         >重试</ElButton
       ></p
     >

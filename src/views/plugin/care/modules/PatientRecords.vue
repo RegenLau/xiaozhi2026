@@ -57,11 +57,11 @@
         <ElFormItem label="处方来源"
           ><ElSelect v-model="source"
             ><ElOption
-              v-for="s in ['人工登记', '小智音箱', '智慧药盒', '医院系统']"
+              v-for="s in ['人工登记', '小智音箱', '医院系统']"
               :value="s"
               :key="s" /></ElSelect
         ></ElFormItem>
-        <ElFormItem label="核对说明"
+        <ElFormItem label="处方备注"
           ><ElInput type="textarea" v-model="memo" maxlength="200" /></ElFormItem
       ></ElForm>
       <small>设为当前处方。已有计划仍保留原处方关联。</small>
@@ -71,62 +71,7 @@
       >
     </ElDialog>
   </div>
-  <div v-else-if="mode === 'merge'">
-    <section v-for="r in incoming" :key="r.id">
-      <div class="xz-split"
-        ><b>{{ r.source }} · {{ r.original }}</b
-        ><span class="xz-tag blue">{{ r.status }}</span></div
-      >
-      <div class="xz-formgrid mt-3">
-        <div class="xz-callout"
-          ><b>{{ r.previous ? '关联前档案' : '当前档案' }} · {{ p.code }}</b
-          ><p
-            >{{ r.previous?.name ?? p.name }} · {{ maskPhone(r.previous?.phone ?? p.phone) }} ·
-            {{ r.previous?.diagnosis ?? p.diagnosis }}</p
-          >
-          <p>处方 {{ r.previous?.rx ?? p.rx }}</p
-          ><p v-for="m in r.previous?.meds ?? active?.meds" :key="m.name">{{ line(m) }}</p></div
-        >
-        <div class="xz-callout"
-          ><b>来源档案 · {{ r.original }}</b
-          ><p>{{ r.name }} · {{ maskPhone(r.phone) }} · {{ r.diagnosis }}</p> <p>处方 {{ r.rx }}</p
-          ><p v-for="m in r.meds" :key="m.name">{{ line(m) }}</p></div
-        >
-      </div>
-      <p class="xz-hint" v-if="r.reviewedBy"
-        >{{ r.reviewedBy }} · {{ r.reviewedAt }} · {{ r.status }}计划</p
-      >
-      <template v-if="r.status === '待核对' && !p.archived">
-        <p class="xz-label"
-          >{{ p.document === r.document ? '证件号匹配' : '证件号不一致，暂不可关联' }} ·
-          {{ r.source }}计划尚未下发</p
-        >
-        <ElCheckbox v-model="confirmed">已核对患者身份并确认关联</ElCheckbox>
-        <ElCheckbox v-model="useDiagnosis">采用来源档案的诊断</ElCheckbox>
-        <div class="xz-line mt-3"
-          ><ElRadioGroup v-model="choice"
-            ><ElRadioButton value="保留当前">保留当前计划</ElRadioButton
-            ><ElRadioButton :disabled="!active" value="采用来源"
-              >采用来源计划</ElRadioButton
-            ></ElRadioGroup
-          >
-          <ElButton
-            type="primary"
-            :disabled="!confirmed || !choice || p.document !== r.document"
-            :loading="busy"
-            @click="merge(r.id)"
-            >确认关联</ElButton
-          ></div
-        >
-        <p class="xz-hint"
-          >保留来源编号和两份处方。采用来源计划会替换当前周期今天起的未执行安排，已发生任务保留。请在「用药计划」查看新计划的下发回执。</p
-        >
-      </template>
-    </section>
-    <ElEmpty v-if="!incoming.length" description="暂无其他来源的档案" />
-  </div>
   <div v-else>
-    <h2>服务记录</h2>
     <ElTimeline class="mt-4"
       ><ElTimelineItem v-for="(r, i) in events" :key="i" :timestamp="r.at" placement="top"
         ><b>{{ r.actor }}</b> · {{ r.text }}</ElTimelineItem
@@ -137,20 +82,15 @@
 </template>
 <script setup lang="ts">
   import { displayLabel } from '../services'
-  import { useCare, maskPhone, confirmAction } from '../model'
+  import { useCare } from '../model'
   import type { Person, Medicine } from '../api'
-  const props = defineProps<{ p: Person; mode: 'rx' | 'history' | 'merge' }>()
-  const { state, save, busy, schedules, can, startIntake } = useCare()
+  const props = defineProps<{ p: Person; mode: 'rx' | 'history' }>()
+  const { state, save, busy, can, startIntake } = useCare()
   const open = ref(false),
     number = ref(''),
     memo = ref(''),
     source = ref('人工登记')
-  const confirmed = ref(false),
-    choice = ref(''),
-    useDiagnosis = ref(false)
   const rows = computed(() => state.value.prescriptions.filter((v) => v.patientId === props.p.id))
-  const incoming = computed(() => state.value.incoming.filter((v) => v.patientId === props.p.id))
-  const active = computed(() => schedules(props.p.id).find((v) => v.start <= state.value.today))
   const events = computed(() =>
     state.value.timeline
       .filter((v) => v.patientId === props.p.id)
@@ -182,27 +122,5 @@
       number.value = ''
       memo.value = ''
     }
-  }
-  async function merge(id: number) {
-    if (
-      !(await confirmAction(
-        '关联到 ' + props.p.name + '，' + choice.value + '计划，仅主设备接收提醒。',
-        '确认档案与计划',
-        '确认关联'
-      ))
-    )
-      return
-    await save(
-      'patients/manage',
-      {
-        action: 'merge',
-        id: props.p.id,
-        sourceId: id,
-        choice: choice.value,
-        confirmed: confirmed.value,
-        useDiagnosis: useDiagnosis.value
-      },
-      '来源档案已关联'
-    )
   }
 </script>

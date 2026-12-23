@@ -12,7 +12,7 @@
     <div class="xz-body">
       <div class="rx-steps">
         <button
-          v-for="(s, i) in ['患者与周期', '药品与提醒', '核对并保存']"
+          v-for="(s, i) in ['患者与周期', '药品与提醒', '确认并保存']"
           :key="s"
           :class="{ on: step === i }"
           :disabled="i > step && (!ready || (i === 2 && !meds.length))"
@@ -73,7 +73,6 @@
                       style="width: 100%"
                       :disabled-date="before"
                       :clearable="false"
-                      @change="dateChanged"
                   /></div>
                   <div
                     ><div class="xz-label">结束日期</div
@@ -87,23 +86,12 @@
                 </div>
                 <div class="xz-label">本计划的作息</div><RoutineFields v-model="routine" />
                 <p class="xz-hint">从档案带入。修改仅影响本计划关联作息的时点，固定时间不变。</p>
-                <div class="xz-label">主提醒设备</div>
-                <ElRadioGroup
-                  v-if="linked(patient.id).length"
-                  v-model="primaryId"
-                  :disabled="start !== today"
+                <div class="xz-label">提醒设备</div>
+                <p v-if="device(primaryId)"
+                  >{{ deviceName(device(primaryId)) }} · {{ device(primaryId)?.code }} ·
+                  {{ device(primaryId)?.online ? '在线' : '离线' }}</p
                 >
-                  <ElRadio v-for="d in linked(patient.id)" :key="d.id" :value="d.id"
-                    >{{ deviceName(d) }} · {{ d.code }} · {{ d.online ? '在线' : '离线' }}</ElRadio
-                  >
-                </ElRadioGroup>
-                <p v-if="!primaryId" class="xz-warn"
-                  >未绑定设备，保存后不会下发。可先存草稿，再从档案绑定。</p
-                >
-                <p v-else-if="start !== today" class="xz-hint">未来计划沿用届时的主设备。</p>
-                <p v-else class="xz-hint"
-                  >切换主设备将随本次方案一起保存，取消或暂存草稿不改变设备。</p
-                >
+                <p v-else class="xz-warn">未绑定音箱，保存后不会下发。可先存草稿，再从档案绑定。</p>
               </template>
             </template>
           </template>
@@ -118,7 +106,7 @@
               >
             </div>
             <div v-if="!meds.length" class="rx-empty">
-              <ElIcon :size="39"><DocumentAdd /></ElIcon><b>从药品库选择或核对处方</b>
+              <ElIcon :size="39"><DocumentAdd /></ElIcon><b>从药品库选择或识别处方</b>
               <ElButton v-if="archivedRx" type="primary" plain @click="loadArchive"
                 >带入已保存处方 · {{ archivedRx.original.length }} 种药品</ElButton
               >
@@ -144,16 +132,14 @@
               <b>{{
                 primaryId
                   ? deviceName(device(primaryId)) + ' · ' + device(primaryId)?.code
-                  : '未指定主设备'
+                  : '未绑定音箱'
               }}</b>
               <p>{{
                 !primaryId
-                  ? '保存后任务留在后台，绑定主设备后才能下发。'
+                  ? '保存后任务留在后台，绑定音箱后才能下发。'
                   : device(primaryId)?.online
-                    ? !patient?.consent
-                      ? '患者未确认授权，任务留在后台。'
-                      : '保存后下发，可在计划中检查回执。'
-                    : '主设备离线，保存为待同步，辅助设备不会接替。'
+                    ? '保存后下发，可在计划中检查回执。'
+                    : '音箱离线，保存为待同步。'
               }}</p>
               <ElCheckbox v-if="!primaryId" v-model="bindNext">保存后继续绑定设备</ElCheckbox>
               <template v-if="active">
@@ -162,9 +148,6 @@
                   >每日 {{ timeList(active).length }} 次 → {{ timeline.length }} 次。{{ impact }}</p
                 >
               </template>
-              <p v-if="primaryId !== patient?.primary" class="xz-warn"
-                >确认时同步更换患者主设备，后续任务将使用新设备。</p
-              >
             </div>
             <ChangeImpact
               v-model="skip"
@@ -174,7 +157,7 @@
               @count="firstCount = $event"
             />
             <p v-if="evidence" class="xz-hint"
-              >识别来源 · {{ evidence.source }} · 核对后保留原识别结果与计划明细</p
+              >识别来源 · {{ evidence.source }} · 确认后保留原识别结果与计划明细</p
             >
             <div v-for="(m, i) in preview.meds" :key="i" class="xz-record">
               <b>{{ m.name }} · {{ m.spec }}</b
@@ -239,7 +222,7 @@
             type="primary"
             :disabled="!ready || reading"
             @click="advance(step + 1)"
-            >{{ step === 0 ? '下一步，录入药品' : '核对计划' }}</ElButton
+            >{{ step === 0 ? '下一步，录入药品' : '确认计划' }}</ElButton
           >
           <ElButton
             v-else
@@ -333,7 +316,7 @@
   import MedicationPicker from './MedicationPicker.vue'
   import MedicineCard from './MedicineCard.vue'
   import RoutineFields from './RoutineFields.vue'
-  const { state, ui, schedules, busy, save, linked, person, device, binding } = useCare()
+  const { state, ui, schedules, busy, save, person, device, binding } = useCare()
   const rx = ref(''),
     evidence = ref<Plan['evidence']>(),
     firstCount = ref<number>(),
@@ -361,7 +344,7 @@
     start = ref(today),
     end = ref(dayShift(today, 29))
   const routine = ref([...state.value.routine]),
-    primaryId = ref(0),
+    primaryId = computed(() => patient.value?.primary || 0),
     locked = ref(false),
     future = ref(false)
   const step = ref(ui.single === -2 ? 0 : 1),
@@ -377,9 +360,6 @@
   )
   const before = (d: Date) => d < new Date(minimum.value + 'T00:00:00')
   const beforeEnd = (d: Date) => d < new Date(start.value + 'T00:00:00')
-  function dateChanged() {
-    if (start.value !== today) primaryId.value = patient.value?.primary || 0
-  }
   function choose() {
     if (!patient.value) return
     const initial = existing.value.find((v) => v.id === (draft?.baseId || ui.planId))
@@ -397,13 +377,6 @@
     end.value = draft?.end || p?.end || dayShift(start.value, 29)
     title.value = draft?.title || p?.title || '日常用药计划'
     routine.value = [...(draft?.routine || p?.routine || patient.value.routine)]
-    primaryId.value = patient.value.primary
-    if (
-      draft &&
-      start.value === today &&
-      linked(patient.value.id).some((d) => d.id === draft.primary)
-    )
-      primaryId.value = draft.primary!
     meds.value = (draft?.meds || p?.meds || []).map(entry)
   }
   choose()
@@ -536,7 +509,7 @@
       meds.value.push(
         ...added.map((m) => entry({ ...state.value.products.find((p) => p.name === m.name), ...m }))
       )
-      if (added.length < samples.length) ElMessage.warning('已跳过同名药品，请核对规格')
+      if (added.length < samples.length) ElMessage.warning('已跳过同名药品，请检查规格')
       scanOpen.value = false
       clearImage()
     } catch {
@@ -575,7 +548,7 @@
           !m.amount || !m.unit || m.slots.some((s) => !s.time || !s.guide) || m.confirmed === false
       )
     )
-      return '请填写剂量、提醒时点并逐项核对识别结果'
+      return '请填写剂量、提醒时点并逐项确认识别结果'
     const keys = timeline.value.map((t) => t.time + t.med.name)
     if (new Set(keys).size !== keys.length) return '同一药品的提醒时间不能重复'
     if (!active.value && !plannedCount(preview.value))
@@ -616,12 +589,9 @@
       return
     }
     if (
-      (active.value || primaryId.value !== patient.value?.primary) &&
+      active.value &&
       !(await confirmAction(
-        '确认从 ' +
-          start.value +
-          ' 起应用所列安排，已发生的任务保持不变。' +
-          (primaryId.value !== patient.value?.primary ? '同时变更患者主设备。' : ''),
+        '确认从 ' + start.value + ' 起应用所列安排，已发生的任务保持不变。',
         '确认计划变更',
         '确认保存'
       ))

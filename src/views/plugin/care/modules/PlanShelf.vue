@@ -10,7 +10,7 @@
       ></div
     >
     <div v-if="!embedded" class="xz-split xz-record"
-      ><span>主提醒设备 · {{ primary(id)?.code || '暂未绑定' }}</span
+      ><span>提醒设备 · {{ primary(id)?.code || '暂未绑定' }}</span
       ><ElButton type="primary" link @click="binding(id)">管理绑定</ElButton></div
     >
     <div v-for="v in schedules(id)" :key="v.id" class="xz-medicine">
@@ -26,7 +26,7 @@
       >
       <div class="xz-line"
         ><small>处方 {{ v.rx || '未关联' }}</small>
-        <ElButton v-if="v.evidence" type="primary" link @click="inspect = v">识别核对</ElButton>
+        <ElButton v-if="v.evidence" type="primary" link @click="inspect = v">识别记录</ElButton>
         <ElButton v-if="versions.length" type="primary" link @click="showComparison(v)"
           >版本对比</ElButton
         >
@@ -61,10 +61,7 @@
       <div class="xz-line mt-3">
         <ElButton type="primary" @click="planFor(id, v)">调整方案</ElButton>
         <ElButton @click="editOne(v, -1)">新增药品</ElButton>
-        <ElButton v-if="v.sync === '授权受限' && can(802)" @click="ui.agreementId = id"
-          >核对授权</ElButton
-        >
-        <ElButton v-else-if="v.sync !== '已同步'" @click="sync(v)">{{
+        <ElButton v-if="v.sync !== '已同步'" @click="sync(v)">{{
           v.sync === '下发中'
             ? '确认下发完成'
             : v.sync === '等待回执'
@@ -120,7 +117,7 @@
       >
     </ElDialog>
     <ElDialog
-      title="处方识别核对"
+      title="处方识别记录"
       :model-value="!!inspect"
       width="610px"
       append-to-body
@@ -134,7 +131,7 @@
       />
       <h3>原识别 · {{ inspect?.evidence?.source }}</h3
       ><p v-for="m in inspect?.evidence?.original" :key="m.name">{{ describe(m) }}</p>
-      <h3 class="xz-label">核对后 · {{ inspect?.updated }}</h3
+      <h3 class="xz-label">确认后 · {{ inspect?.updated }}</h3
       ><p v-for="m in inspect?.meds" :key="m.name">{{ describe(m) }}</p>
     </ElDialog>
     <ElDialog

@@ -12,9 +12,16 @@
       ></div
     >
     <template v-else-if="state">
-      <div class="xz-top">
+      <DetailHeading
+        v-if="backTitle"
+        class="mb-3"
+        :title="title"
+        :back-label="'返回' + backTitle"
+        @back="back"
+      />
+      <h1 v-else-if="hideTitle" class="sr-only">{{ title }}</h1>
+      <div v-else class="xz-top">
         <div class="xz-line">
-          <ElButton v-if="returnPoint" text @click="back">← 返回{{ returnPoint.title }}</ElButton>
           <h1>{{ title }}</h1>
           <span class="xz-muted" v-if="title === '工作台'"
             >{{ displayDay(state.today) }} · {{ state.clock }}</span
@@ -33,12 +40,12 @@
       <PlanEdit v-if="ui.plan" />
       <TaskDialog v-if="ui.taskType" />
       <ServiceDialog v-if="ui.service" :key="ui.service + ui.itemId" />
-      <ConsentHistory v-if="ui.agreementId" />
     </template>
   </div>
 </template>
 <script setup lang="ts">
   import { useCare, displayDay } from '../model'
+  import DetailHeading from './DetailHeading.vue'
   import RoutineDialog from './RoutineDialog.vue'
   import ImportDialog from './ImportDialog.vue'
   import PatientDrawer from './PatientDrawer.vue'
@@ -49,7 +56,6 @@
   import PlanEdit from './PlanEdit.vue'
   import TaskDialog from './TaskDialog.vue'
   import ServiceDialog from './ServiceDialog.vue'
-  import ConsentHistory from './ConsentHistory.vue'
-  defineProps<{ title: string }>()
-  const { returnPoint, back, ui, state, error, loading, refresh } = useCare()
+  defineProps<{ title: string; hideTitle?: boolean }>()
+  const { backTitle, back, ui, state, error, loading, refresh } = useCare()
 </script>

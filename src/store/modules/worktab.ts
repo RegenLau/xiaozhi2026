@@ -446,7 +446,7 @@ export const useWorktabStore = defineStore(
                 path: tab.path,
                 query: (tab.query as LocationQueryRaw) || undefined
               })
-              return resolved.matched.length > 0
+              return resolved.name !== 'Exception404' && resolved.matched.length > 0
             }
             return false
           } catch {

@@ -3,8 +3,8 @@
     <article v-for="d in devices" :key="d.id">
       <header class="xz-split">
         <button class="xz-person" @click="showDevice(d.id)">
-          <span :class="['xz-avatar', d.kind === '音箱' ? 'v1' : 'v2']"
-            ><ElIcon><Headset v-if="d.kind === '音箱'" /><FirstAidKit v-else /></ElIcon
+          <span class="xz-avatar v1"
+            ><ElIcon><Headset /></ElIcon
           ></span>
           <span class="min-w-0"
             ><b class="xz-cut" :title="d.alias">{{ d.alias }}</b
@@ -24,12 +24,9 @@
           >{{ person(d.patientId)?.name }}</ElButton
         >
         <span v-else>{{ person(d.patientId)?.name || '待分配' }}</span>
-        <span
-          v-if="d.patientId"
-          :class="['xz-tag', primary(d) ? (d.online ? 'blue' : 'orange') : '']"
-          >{{ primary(d) ? (d.online ? '主提醒' : '主提醒 · 离线') : '辅助设备' }}</span
-        >
-        <span v-else class="xz-muted">{{ deviceName(d) }}</span>
+        <span v-if="d.patientId" class="xz-muted">{{
+          d.mini ? '小程序已绑定' : '小程序待绑定'
+        }}</span>
       </div>
       <div class="xz-split"
         ><span>最后心跳</span><span>{{ d.heartbeat || '—' }}</span></div
@@ -61,27 +58,20 @@
 </template>
 <script setup lang="ts">
   import { displayLabel } from '../services'
-  import { FirstAidKit, Headset } from '@element-plus/icons-vue'
-  import { deviceName, useCare } from '../model'
+  import { Headset } from '@element-plus/icons-vue'
+  import { useCare } from '../model'
   import type { Device } from '../api'
   const props = defineProps<{ ids: number[] }>()
   const emit = defineEmits<{ replace: [device: Device] }>()
-  const { device, linked, person, can, showDevice, showPatient, binding, save, busy, editDevice } =
+  const { device, person, can, showDevice, showPatient, binding, save, busy, editDevice } =
     useCare()
   const devices = computed(() => props.ids.map((id) => device(id)).filter((d): d is Device => !!d))
   const primary = (d: Device) => !!d.patientId && person(d.patientId)?.primary === d.id
   const status = (d: Device) => {
-    if (!d.online && primary(d))
-      return linked(d.patientId).some((x) => x.online)
-        ? '提醒等待同步，可切换至在线设备'
-        : '提醒等待同步，请检查连接或换机'
+    if (!d.online && primary(d)) return '提醒等待同步，请检查连接或换机'
     return (
       displayLabel(d.lastAction) ||
-      (d.kind === '音箱' && d.patientId && !d.mini
-        ? '小程序待扫码绑定'
-        : d.bound
-          ? '绑定于 ' + d.bound
-          : '暂无操作记录')
+      (d.patientId && !d.mini ? '小程序待扫码绑定' : d.bound ? '绑定于 ' + d.bound : '暂无操作记录')
     )
   }
 </script>

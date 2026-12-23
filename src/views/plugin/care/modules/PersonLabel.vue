@@ -5,14 +5,16 @@
       ><b
         >{{ p.name
         }}<ElIcon v-if="p.focus" class="xz-star" aria-label="重点关注"><StarFilled /></ElIcon></b
-      ><small>{{ detail || (p.gender ? p.gender + ' · ' + p.age + ' 岁' : p.code) }}</small></span
+      ><small v-if="!hideDetail">{{
+        detail || (p.gender ? p.gender + ' · ' + p.age + ' 岁' : p.code)
+      }}</small></span
     >
   </button>
 </template>
 <script setup lang="ts">
   import { StarFilled } from '@element-plus/icons-vue'
   import { useCare, shortName } from '../model'
-  const props = defineProps<{ id: number; detail?: string }>()
+  const props = defineProps<{ id: number; detail?: string; hideDetail?: boolean }>()
   const { can, person, showPatient } = useCare()
   const p = computed(() => person(props.id))
 </script>

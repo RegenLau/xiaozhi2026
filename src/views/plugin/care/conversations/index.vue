@@ -1,208 +1,239 @@
 <template>
-  <CareFrame title="对话记录">
-    <template #actions>
-      <ElButton @click="refresh()">刷新</ElButton>
-      <ElButton v-if="can(814)" :disabled="!visible.length" :loading="exporting" @click="download"
-        >导出本患者记录</ElButton
-      >
-      <ElButton
-        type="primary"
-        v-if="can(808)"
-        :disabled="!selected || selected.archived"
-        @click="openService('messages', selected?.id)"
-        >创建消息</ElButton
-      >
-    </template>
-    <div class="xz-box thread-filter">
-      <ElRadioGroup v-model="scope"
-        ><ElRadioButton value="current" :disabled="!patientId">当前患者</ElRadioButton
-        ><ElRadioButton value="all">全部患者</ElRadioButton></ElRadioGroup
-      >
-      <ElSelect
-        v-for="f in options"
-        :key="f.key"
-        v-model="filters[f.key]"
-        clearable
-        :placeholder="f.title"
-        style="width: 114px"
-        ><ElOption v-for="v in f.values" :key="v" :value="v"
-      /></ElSelect>
-      <ElDatePicker
-        v-model="range"
-        type="daterange"
-        value-format="YYYY-MM-DD"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        style="width: 234px; flex-grow: 0"
-      />
-      <ElInput
-        clearable
-        placeholder="搜索对话内容"
+  <CareFrame title="对话记录" hide-title>
+    <div class="conversation-list">
+      <ListSearch
         v-model.trim="text"
-        style="flex: 1; min-width: 142px"
-      />
-      <ElButton @click="clear">重置</ElButton>
-      <ElTag v-if="deviceId" closable @close="deviceId = 0"
-        >设备 {{ device(deviceId)?.code }}</ElTag
+        hint="搜索对话内容"
+        :more-count="range ? 1 : 0"
+        @reset="clear"
+        @search="refresh()"
       >
-      <ElTag v-if="taskId" closable @close="taskId = ''"
-        >{{ taskId.slice(0, 10) }} · {{ taskId.slice(-5) }} 任务</ElTag
-      >
-    </div>
-    <div class="xz-box threads">
-      <aside>
-        <div class="thread-head"
-          ><div class="xz-split mb-3"
-            ><b>患者 · {{ people.length }}</b
-            ><ElCheckbox v-model="bound" label="仅已绑定"
-          /></div>
-          <ElInput
-            :prefix-icon="Search"
-            v-model.trim="keyword"
-            placeholder="姓名、手机号、处方或设备号"
-            clearable
-          />
-          <small v-if="filtering && scope === 'all'" class="mt-2"
-            >共匹配 {{ people.length }} 人 · {{ matching.length }} 条记录</small
-          ></div
-        >
-        <div class="thread-scroll">
-          <button
-            v-for="item in people"
-            :key="item.p.id"
-            class="thread-patient"
-            :class="{ chosen: selected?.id === item.p.id }"
-            @click="pick(item.p.id)"
+        <ElFormItem v-for="f in options" :key="f.key" :label="f.title">
+          <ElSelect v-model="filters[f.key]" clearable placeholder="全部">
+            <ElOption v-for="v in f.values" :key="v" :value="v" />
+          </ElSelect>
+        </ElFormItem>
+        <template #more>
+          <ElFormItem label="对话日期" class="range">
+            <ElDatePicker
+              v-model="range"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+            />
+          </ElFormItem>
+        </template>
+        <template v-if="deviceId || taskId" #context>
+          <ElTag v-if="deviceId" closable @close="deviceId = 0"
+            >设备 {{ device(deviceId)?.code }}</ElTag
           >
-            <span :class="['xz-avatar', 'v' + (item.p.id % 5)]">{{ item.p.name[0] }}</span>
-            <div class="min-w-0"
-              ><div class="xz-split"
-                ><b>{{ item.p.name }}</b
-                ><small>{{ item.latest?.at.slice(5, 16) }}</small></div
+          <ElTag v-if="taskId" closable @close="taskId = ''"
+            >{{ taskId.slice(0, 10) }} · {{ taskId.slice(-5) }} 任务</ElTag
+          >
+        </template>
+      </ListSearch>
+      <ListTabs label="对话范围">
+        <button type="button" :aria-pressed="scope === 'all'" @click="scope = 'all'"
+          >全部患者 <span>{{ matching.length }} 条</span></button
+        >
+        <button
+          type="button"
+          :aria-pressed="scope === 'current'"
+          :disabled="!patientId"
+          @click="scope = 'current'"
+          >当前患者 <span>{{ visible.length }} 条</span></button
+        >
+      </ListTabs>
+      <section class="xz-box thread-list">
+        <ArtTableHeader layout="refresh" :loading="loading" @refresh="refresh()">
+          <template #left>
+            <div class="xz-line">
+              <ElButton
+                type="primary"
+                :icon="Plus"
+                v-if="can(808)"
+                :disabled="!selected || selected.archived"
+                @click="openService('messages', selected?.id)"
+                >创建消息</ElButton
               >
-              <div class="thread-preview"
-                ><small class="xz-cut">{{ item.latest?.text || '暂无对话' }}</small
-                ><span v-if="item.pending" :title="item.pending + ' 条待跟进'">{{
-                  item.pending
-                }}</span></div
-              ></div
-            >
-          </button>
-          <ElEmpty v-if="!people.length" description="没有匹配患者" :image-size="54" />
-        </div>
-      </aside>
-      <main v-if="selected" class="xz-body">
-        <div class="xz-split"
-          ><div class="xz-line"
-            ><h2>{{ selected.name }}</h2
-            ><span class="xz-muted"
-              >{{ selected.code }} · {{ maskPhone(selected.phone || '') }}</span
-            ></div
-          >
-          <ElButton v-if="can(802)" link type="primary" @click="profile(selected.id, '互动记录')"
-            >患者档案 ›</ElButton
-          ></div
-        >
-        <div class="xz-line device-summary"
-          ><button v-for="d in linked(selected.id)" :key="d.id" @click="showDevice(d.id)"
-            ><span :class="['xz-dot', d.online ? 'green' : 'gray']"
-              >{{ deviceName(d) }} {{ d.code }}</span
-            >
-            {{ d.id === selected.primary ? '· 主提醒' : '' }}</button
-          ><small v-if="!selected.primary">当前未绑定设备</small></div
-        >
-        <div class="thread-stats">
-          <div
-            ><small>近 7 天互动</small><b>{{ week.length }}</b></div
-          >
-          <div
-            ><small>近 7 天患者响应</small
-            ><b>{{
-              week.filter((r) => r.type === '患者聊天' || r.status === '已响应').length
-            }}</b></div
-          >
-          <div
-            ><small>待跟进</small><b>{{ all.filter((r) => r.status === '待跟进').length }}</b></div
-          >
-          <div
-            ><small>最近互动</small><b>{{ all[0]?.at.slice(5, 16) || '—' }}</b></div
-          >
-        </div>
-        <div class="thread-types" aria-label="互动类型">
-          <button
-            v-for="item in types"
-            :key="item.type"
-            :aria-pressed="filters.type === item.type"
-            @click="filters.type = item.type"
-            >{{ item.type || '全部' }} {{ item.count }}</button
-          >
-        </div>
-        <ElAlert v-if="sourceError" :closable="false" type="warning" :title="sourceError" />
-        <div class="timeline" ref="timeline">
-          <article v-for="r in visible" :key="r.id">
-            <div class="xz-split">
-              <div class="xz-line"
-                ><span
-                  :class="[
-                    'xz-tag',
-                    r.type === '患者聊天' ? 'blue' : r.type === '未响应' ? 'orange' : 'gray'
-                  ]"
-                  >{{ r.type }}</span
-                ><ElTooltip
-                  v-if="r.deviceId"
-                  :content="'绑定期间 ' + bindingPeriod(r)"
-                  placement="top"
-                  ><span class="thread-device">{{ r.source }} {{ r.deviceCode }}</span></ElTooltip
-                ><span v-else>{{ r.source }}</span></div
+              <ElButton
+                v-if="can(814)"
+                :disabled="!visible.length"
+                :loading="exporting"
+                @click="download"
+                >导出本患者记录</ElButton
               >
-              <small>{{ r.at.slice(0, 16) }}</small></div
+              <span class="xz-muted"
+                >共 {{ scope === 'all' ? matching.length : visible.length }} 条</span
+              >
+            </div>
+          </template>
+        </ArtTableHeader>
+        <div class="thread-content">
+          <div class="threads">
+            <aside>
+              <div class="thread-head"
+                ><div class="xz-split mb-3"
+                  ><b>患者 · {{ people.length }}</b
+                  ><ElCheckbox v-model="bound" label="仅已绑定"
+                /></div>
+                <ElInput
+                  :prefix-icon="Search"
+                  v-model.trim="keyword"
+                  placeholder="姓名、手机号、处方或设备号"
+                  clearable
+                />
+                <small v-if="filtering && scope === 'all'" class="mt-2"
+                  >共匹配 {{ people.length }} 人 · {{ matching.length }} 条记录</small
+                ></div
+              >
+              <div class="thread-scroll">
+                <button
+                  v-for="item in people"
+                  :key="item.p.id"
+                  class="thread-patient"
+                  :class="{ chosen: selected?.id === item.p.id }"
+                  @click="pick(item.p.id)"
+                >
+                  <span :class="['xz-avatar', 'v' + (item.p.id % 5)]">{{ item.p.name[0] }}</span>
+                  <div class="min-w-0"
+                    ><div class="xz-split"
+                      ><b>{{ item.p.name }}</b
+                      ><small>{{ item.latest?.at.slice(5, 16) }}</small></div
+                    >
+                    <div class="thread-preview"
+                      ><small class="xz-cut">{{ item.latest?.text || '暂无对话' }}</small
+                      ><span v-if="item.pending" :title="item.pending + ' 条待跟进'">{{
+                        item.pending
+                      }}</span></div
+                    ></div
+                  >
+                </button>
+                <ElEmpty v-if="!people.length" description="没有匹配患者" :image-size="54" />
+              </div>
+            </aside>
+            <main v-if="selected" class="xz-body">
+              <div class="xz-split"
+                ><div class="xz-line"
+                  ><h2>{{ selected.name }}</h2
+                  ><span class="xz-muted"
+                    >{{ selected.code }} · {{ maskPhone(selected.phone || '') }}</span
+                  ></div
+                >
+                <ElButton v-if="can(802)" link type="primary" @click="showPatient(selected.id)"
+                  >患者档案 ›</ElButton
+                ></div
+              >
+              <div class="xz-line device-summary"
+                ><button v-for="d in linked(selected.id)" :key="d.id" @click="showDevice(d.id)"
+                  ><span :class="['xz-dot', d.online ? 'green' : 'gray']"
+                    >{{ deviceName(d) }} {{ d.code }}</span
+                  > </button
+                ><small v-if="!selected.primary">当前未绑定设备</small></div
+              >
+              <div class="thread-stats">
+                <div
+                  ><small>近 7 天互动</small><b>{{ week.length }}</b></div
+                >
+                <div
+                  ><small>近 7 天患者响应</small
+                  ><b>{{
+                    week.filter((r) => r.type === '患者聊天' || r.status === '已响应').length
+                  }}</b></div
+                >
+                <div
+                  ><small>待跟进</small
+                  ><b>{{ all.filter((r) => r.status === '待跟进').length }}</b></div
+                >
+                <div
+                  ><small>最近互动</small><b>{{ all[0]?.at.slice(5, 16) || '—' }}</b></div
+                >
+              </div>
+              <div class="thread-types" aria-label="互动类型">
+                <button
+                  v-for="item in types"
+                  :key="item.type"
+                  :aria-pressed="filters.type === item.type"
+                  @click="filters.type = item.type"
+                  >{{ item.type || '全部' }} {{ item.count }}</button
+                >
+              </div>
+              <ElAlert v-if="sourceError" :closable="false" type="warning" :title="sourceError" />
+              <div class="timeline" ref="timeline">
+                <article v-for="r in visible" :key="r.id">
+                  <div class="xz-split">
+                    <div class="xz-line"
+                      ><span
+                        :class="[
+                          'xz-tag',
+                          r.type === '患者聊天' ? 'blue' : r.type === '未响应' ? 'orange' : 'gray'
+                        ]"
+                        >{{ r.type }}</span
+                      ><ElTooltip
+                        v-if="r.deviceId"
+                        :content="'绑定期间 ' + bindingPeriod(r)"
+                        placement="top"
+                        ><span class="thread-device"
+                          >{{ r.source }} {{ r.deviceCode }}</span
+                        ></ElTooltip
+                      ><span v-else>{{ r.source }}</span></div
+                    >
+                    <small>{{ r.at.slice(0, 16) }}</small></div
+                  >
+                  <small v-if="r.deviceId && device(r.deviceId)?.patientId !== r.patientId"
+                    >历史归属 {{ bindingPeriod(r) }}</small
+                  >
+                  <p>{{ r.text }}</p>
+                  <div class="xz-split"
+                    ><span :class="['xz-dot', r.status === '待跟进' ? 'orange' : 'green']">{{
+                      r.status
+                    }}</span>
+                    <div>
+                      <ElButton
+                        link
+                        type="primary"
+                        v-if="r.taskId && can(804)"
+                        @click="relatedTask(r.taskId)"
+                        >关联任务</ElButton
+                      >
+                      <ElButton
+                        v-if="r.stockId && can(807)"
+                        link
+                        type="primary"
+                        @click="openService('shortages', r.patientId, r.stockId)"
+                        >关联缺药</ElButton
+                      >
+                      <ElButton
+                        v-if="can(804) && awaiting(r)"
+                        link
+                        type="primary"
+                        @click="startReview(r)"
+                        >跟进并核实</ElButton
+                      >
+                      <ElButton type="primary" link v-if="r.status === '待跟进'" @click="follow(r)"
+                        >记录跟进</ElButton
+                      >
+                    </div></div
+                  >
+                  <small v-if="r.note">{{ r.handler }} · {{ r.handled }} · {{ r.note }}</small>
+                </article>
+                <ElEmpty
+                  v-if="!visible.length"
+                  :description="filtering ? '该患者没有匹配的互动' : '暂无对话记录'"
+                  :image-size="60"
+                  ><ElButton v-if="filtering" link type="primary" @click="clear"
+                    >清除筛选</ElButton
+                  ></ElEmpty
+                >
+              </div></main
             >
-            <small v-if="r.deviceId && device(r.deviceId)?.patientId !== r.patientId"
-              >历史归属 {{ bindingPeriod(r) }}</small
+            <ElEmpty v-else description="没有匹配的对话"
+              ><ElButton link type="primary" @click="clear">清除筛选</ElButton></ElEmpty
             >
-            <p>{{ r.text }}</p>
-            <div class="xz-split"
-              ><span :class="['xz-dot', r.status === '待跟进' ? 'orange' : 'green']">{{
-                r.status
-              }}</span>
-              <div>
-                <ElButton
-                  link
-                  type="primary"
-                  v-if="r.taskId && can(804)"
-                  @click="relatedTask(r.taskId)"
-                  >关联任务</ElButton
-                >
-                <ElButton
-                  v-if="r.stockId && can(807)"
-                  link
-                  type="primary"
-                  @click="openService('shortages', r.patientId, r.stockId)"
-                  >关联缺药</ElButton
-                >
-                <ElButton v-if="can(804) && awaiting(r)" link type="primary" @click="startReview(r)"
-                  >跟进并核实</ElButton
-                >
-                <ElButton type="primary" link v-if="r.status === '待跟进'" @click="follow(r)"
-                  >记录跟进</ElButton
-                >
-              </div></div
-            >
-            <small v-if="r.note">{{ r.handler }} · {{ r.handled }} · {{ r.note }}</small>
-          </article>
-          <ElEmpty
-            v-if="!visible.length"
-            :description="filtering ? '该患者没有匹配的互动' : '暂无对话记录'"
-            :image-size="60"
-            ><ElButton v-if="filtering" link type="primary" @click="clear"
-              >清除筛选</ElButton
-            ></ElEmpty
-          >
-        </div></main
-      >
-      <ElEmpty v-else description="没有匹配的对话"
-        ><ElButton link type="primary" @click="clear">清除筛选</ElButton></ElEmpty
-      >
+          </div>
+        </div>
+      </section>
     </div>
     <ElDialog
       title="跟进并核实服药"
@@ -234,10 +265,12 @@
 </template>
 <script setup lang="ts">
   import { matchesPatient } from '../services'
-  import { Search } from '@element-plus/icons-vue'
+  import { Plus, Search } from '@element-plus/icons-vue'
   import { ElMessageBox } from 'element-plus'
   import { confirmAction, useCarePage, deviceName, dayShift, maskPhone } from '../model'
   import { exportConversations, type Conversation } from '../api'
+  import ListSearch from '../modules/ListSearch.vue'
+  import ListTabs from '../modules/ListTabs.vue'
   import CareFrame from '../modules/CareFrame.vue'
   defineOptions({ name: 'CareConversations' })
   const {
@@ -246,12 +279,13 @@
     restored,
     state,
     save,
-    profile,
+    showPatient,
     linked,
     device,
     showDevice,
     relatedTask,
     openService,
+    loading,
     refresh
   } = useCarePage()
   const route = useRoute()
@@ -269,7 +303,7 @@
     const period = device(r.deviceId || 0)?.periods?.find(
       (v) => v.patientId === r.patientId && r.at >= v.start && (!v.end || r.at <= v.end)
     )
-    return period ? period.start + ' 至 ' + (period.end || '现在') : '历史归属待核对'
+    return period ? period.start + ' 至 ' + (period.end || '现在') : '暂无归属记录'
   }
   function startReview(r: Conversation) {
     joint.value = r
@@ -297,7 +331,7 @@
   const range = ref<string[] | null>(null)
   const filters = reactive<Record<string, string>>({ type: '', source: '', status: '' })
   const options = [
-    { key: 'source', title: '对话来源', values: ['小智音箱', '智慧药盒', '患者端'] },
+    { key: 'source', title: '对话来源', values: ['小智音箱', '患者端'] },
     { key: 'status', title: '跟进状态', values: ['待跟进', '已跟进', '已响应'] }
   ]
   const timeline = ref<HTMLElement>()
@@ -411,7 +445,7 @@
   })
   const types = computed(() => {
     const rows = records.value.filter((r) => r.patientId === selected.value?.id)
-    return ['', '小智提醒', '药盒提醒', '患者聊天', '未响应'].map((type) => ({
+    return ['', '小智提醒', '患者聊天', '未响应'].map((type) => ({
       type,
       count: type ? rows.filter((r) => r.type === type).length : rows.length
     }))
@@ -519,22 +553,36 @@
   }
 </script>
 <style scoped>
-  .thread-filter,
   .device-summary {
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
     align-items: center;
   }
-  .thread-filter {
-    margin-bottom: 14px;
-    padding: 16px;
+  .conversation-list {
+    container: list / inline-size;
+  }
+  .thread-list {
+    padding: 0;
+    overflow: hidden;
+  }
+  .thread-list :deep(#art-table-header) {
+    margin: 0;
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--xz-line);
+  }
+  .thread-list .xz-line {
+    flex-wrap: wrap;
+  }
+  .thread-content {
+    overflow-x: auto;
   }
   .threads {
     padding: 0;
     display: grid;
     grid-template-columns: 285px minmax(0, 1fr);
-    height: max(550px, calc(100vh - 263px));
+    min-width: 720px;
+    height: max(480px, calc(100vh - 350px));
     overflow: hidden;
   }
   .threads aside,

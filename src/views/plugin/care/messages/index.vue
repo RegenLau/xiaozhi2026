@@ -1,10 +1,5 @@
 <template>
-  <CareFrame title="提醒消息">
-    <template #actions
-      ><ElButton type="primary" :icon="Plus" @click="openService('messages')"
-        >创建消息</ElButton
-      ></template
-    >
+  <CareFrame title="提醒消息" hide-title>
     <ServiceList
       section="messages"
       title="消息记录"
@@ -12,6 +7,10 @@
       :stats="statusStats(statuses)"
       :options="options"
     >
+      <template #actions>
+        <ElButton type="primary" :icon="Plus" @click="openService('messages')">创建消息</ElButton>
+      </template>
+
       <ElTableColumn label="消息 / 场景" min-width="145">
         <template #default="{ row }">
           <button class="message-title" @click="openService('messages', row.patientId, row.id)"

@@ -1,57 +1,28 @@
 <template>
-  <div class="xz-strip">
-    <button
-      v-for="opt in stats"
-      :key="opt.text"
-      :class="[
-        { selected: chosen === opt.text },
-        opt.value === '推送失败' ? 'red' : opt.value?.startsWith('待') ? 'orange' : ''
-      ]"
-      :aria-pressed="chosen === opt.text"
-      @click="apply(opt)"
-      ><span>{{ opt.text }}</span
-      ><b>{{ countFor(opt) }}</b></button
-    >
-  </div>
   <CareGrid
     :key="daily ? section + '-day' : section"
     :section="section"
     :label="title"
     :filters="query"
+    :more-count="moreCount"
     :hint="hint"
     :unit="daily ? '组' : '条'"
     @reset="reset"
   >
     <template #filter>
-      <PatientSelect
-        :locked="!!(filters.taskId || filters.deviceId)"
-        v-model="filters.patientId"
-        class="service-patient"
-      />
-      <ElSelect
-        v-for="f in quick"
-        :key="f.key"
-        v-model="filters[f.key]"
-        class="service-pick"
-        clearable
-        :placeholder="f.title"
-        :aria-label="f.title"
-      >
-        <ElOption v-for="v in f.values" :key="v" :value="v" />
-      </ElSelect>
+      <ElFormItem label="患者">
+        <PatientSelect
+          :locked="!!(filters.taskId || filters.deviceId)"
+          v-model="filters.patientId"
+        />
+      </ElFormItem>
+      <ElFormItem v-for="f in quick" :key="f.key" :label="f.title">
+        <ElSelect v-model="filters[f.key]" clearable placeholder="全部">
+          <ElOption v-for="v in f.values" :key="v" :value="v" />
+        </ElSelect>
+      </ElFormItem>
     </template>
-    <template #more>
-      <ElButton
-        type="primary"
-        link
-        :icon="expanded ? ArrowUp : ArrowDown"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-        >{{ expanded ? '收起筛选' : '更多筛选'
-        }}{{ moreCount ? ' (' + moreCount + ')' : '' }}</ElButton
-      >
-    </template>
-    <template #expanded>
+    <template #context>
       <div
         v-if="filters.active || filters.taskId || filters.deviceId"
         class="xz-line service-context"
@@ -65,35 +36,51 @@
           device(Number(filters.deviceId))?.code
         }}</ElTag>
       </div>
-      <div v-if="expanded" class="extra-filters">
-        <ElSelect
-          v-for="f in extra"
-          :key="f.key"
-          v-model="filters[f.key]"
-          clearable
-          :placeholder="f.title"
-          :aria-label="f.title"
-        >
+    </template>
+    <template #more>
+      <ElFormItem v-for="f in extra" :key="f.key" :label="f.title">
+        <ElSelect v-model="filters[f.key]" clearable placeholder="全部">
           <ElOption v-for="v in f.values" :key="v" :value="v" />
         </ElSelect>
-        <template v-if="section === 'messages'">
-          <ElInput v-model="filters.receiver" clearable placeholder="患者或接收人" />
-          <ElInput v-model="filters.content" clearable placeholder="标题或内容关键词" />
-        </template>
+      </ElFormItem>
+      <template v-if="section === 'messages'">
+        <ElFormItem label="接收人"
+          ><ElInput v-model="filters.receiver" clearable placeholder="患者或接收人"
+        /></ElFormItem>
+        <ElFormItem label="内容"
+          ><ElInput v-model="filters.content" clearable placeholder="标题或内容关键词"
+        /></ElFormItem>
+      </template>
+      <ElFormItem class="range" label="日期">
         <ElDatePicker
           v-model="range"
           type="daterange"
           value-format="YYYY-MM-DD"
           start-placeholder="开始日期"
           end-placeholder="结束日期"
-          style="width: 258px; flex-grow: 0"
         />
+      </ElFormItem>
+      <div class="xz-line">
         <ElButton text type="primary" @click="range = [state.today, state.today]">今天</ElButton>
         <ElButton text type="primary" @click="range = [dayShift(state.today, -6), state.today]"
           >近 7 天</ElButton
         >
       </div>
     </template>
+    <template #tabs>
+      <button
+        v-for="opt in stats"
+        :key="opt.text"
+        type="button"
+        :aria-pressed="chosen === opt.text"
+        @click="apply(opt)"
+      >
+        {{ opt.text }} <span>{{ countFor(opt) }}</span>
+      </button>
+    </template>
+    <template #actions><slot name="actions" /></template>
+    <template #extra><slot name="extra" /></template>
+    <template #notice><slot name="notice" /></template>
     <ElTableColumn label="患者" min-width="118">
       <template #default="{ row }"><PersonLabel :id="row.patientId" /></template>
     </ElTableColumn>
@@ -161,11 +148,7 @@
             @click="relatedTask(row.taskId)"
             >任务</ElButton
           >
-          <ElButton
-            v-else-if="can(802)"
-            link
-            type="primary"
-            @click="profile(row.patientId, '互动记录')"
+          <ElButton v-else-if="can(802)" link type="primary" @click="showPatient(row.patientId)"
             >档案</ElButton
           >
         </template>
@@ -175,7 +158,6 @@
 </template>
 <script setup lang="ts">
   import { useCare, dayShift } from '../model'
-  import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
   import CareGrid from './CareGrid.vue'
   import PersonLabel from './PersonLabel.vue'
   import PatientSelect from './PatientSelect.vue'
@@ -189,28 +171,33 @@
     options: { key: string; title: string; values: string[] }[]
     stats: Stat[]
   }>()
-  const { grid, person, restored, can, openService, device, profile, relatedTask, state } =
-    useCare()
+  const {
+    grid,
+    person,
+    restored,
+    can,
+    openService,
+    device,
+    profile,
+    showPatient,
+    relatedTask,
+    state
+  } = useCare()
   const route = useRoute()
 
   const range = ref<string[] | null>(null)
   const filters = reactive<{ patientId: number; [key: string]: string | number }>({ patientId: 0 })
-  const expanded = ref(false)
   const quick = computed(() =>
-    props.options.filter((f) =>
-      props.section === 'messages' ? ['type', 'status', 'channel'].includes(f.key) : true
+    props.options.filter((f) => f.key === (props.section === 'messages' ? 'type' : 'source'))
+  )
+  const extra = computed(() =>
+    props.options.filter(
+      (f) =>
+        !quick.value.includes(f) &&
+        (f.key !== 'status' || props.section === 'health' || filters.active)
     )
   )
-  const extra = computed(() => props.options.filter((f) => !quick.value.includes(f)))
-  const moreCount = computed(
-    () =>
-      extra.value.filter((o) => filters[o.key]).length +
-      Number(!!range.value) +
-      Number(!!filters.receiver) +
-      Number(!!filters.content)
-  )
   function reset() {
-    expanded.value = false
     for (const key of Object.keys(filters)) delete filters[key]
     Object.assign(filters, { deviceId: 0, patientId: 0, taskId: '', status: '' })
     range.value = null
@@ -232,7 +219,6 @@
     Object.assign(filters, prev)
     if (from && to) range.value = [String(from), String(to)]
   }
-  if (moreCount.value) expanded.value = true
   const query = computed(() => ({
     ...filters,
     group: props.daily ? 'day' : undefined,
@@ -254,6 +240,15 @@
             ? props.stats[0].text
             : '')
   )
+  const moreCount = computed(() => {
+    const activeKey = props.stats.find((stat) => stat.text === chosen.value)?.key
+    return (
+      extra.value.filter((option) => option.key !== activeKey && filters[option.key]).length +
+      Number(!!range.value && activeKey !== 'today') +
+      Number(!!filters.receiver) +
+      Number(!!filters.content)
+    )
+  })
   const matched = computed(() =>
     state.value[props.section].filter((row) => {
       const r: Record<string, unknown> = row
@@ -293,7 +288,12 @@
       (r) =>
         (!range.value ||
           (r.at.slice(0, 10) >= range.value[0] && r.at.slice(0, 10) <= range.value[1])) &&
-        (!s.key || (s.key === 'label' ? 'label' in r && r.label === s.value : r.status === s.value))
+        (!s.key ||
+          (s.key === 'label'
+            ? 'label' in r && r.label === s.value
+            : s.value === '未完成'
+              ? r.status !== '已处理'
+              : r.status === s.value))
     ).length
   }
   function apply(stat: Stat) {
@@ -303,39 +303,11 @@
     if (!stat.key && props.section === 'health' && selectedToday.value) range.value = null
     if (stat.key === 'today') {
       range.value = [state.value.today, state.value.today]
-      expanded.value = true
     } else if (stat.key) filters[stat.key] = stat.value || ''
   }
 </script>
 <style scoped>
-  .service-context,
-  .extra-filters {
-    width: 100%;
-  }
-  .extra-filters {
-    display: flex;
+  .service-context {
     flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    background: var(--xz-pale);
-    border-radius: 8px;
-    padding: 12px;
-  }
-  .extra-filters :is(.el-input, .el-select) {
-    width: 154px;
-  }
-  .service-pick {
-    width: clamp(110px, 8.6vw, 146px);
-  }
-  .service-patient {
-    width: clamp(146px, 11.3vw, 186px);
-  }
-  @media (max-width: 1399px) {
-    .service-pick {
-      width: 111px;
-    }
-    .service-patient {
-      width: 146px;
-    }
   }
 </style>

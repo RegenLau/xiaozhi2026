@@ -1,37 +1,5 @@
 <template>
-  <CareFrame title="缺药上报">
-    <template #actions
-      ><ElButton type="primary" :icon="Plus" @click="openService('shortages')"
-        >登记缺药</ElButton
-      ></template
-    >
-    <section v-if="low.length && can(803)" class="xz-box mb-3"
-      ><div class="xz-line"
-        ><b>低余量待核对</b><span class="xz-hint">按登记余量估算 3 天内用完，仅供核对</span></div
-      >
-      <div v-for="item in low" :key="item.v.id + drugKey(item.m)" class="xz-split xz-record"
-        ><span
-          >{{ person(item.v.patientId)?.name }} · {{ item.m.name }} {{ item.m.spec }} · 剩余
-          {{ item.m.remaining }} {{ item.m.stockUnit }}</span
-        >
-        <ElButton
-          link
-          type="primary"
-          @click="
-            openService(
-              'shortages',
-              item.v.patientId,
-              0,
-              item.m.name,
-              '',
-              drugKey(item.m),
-              item.v.id
-            )
-          "
-          >核对并登记</ElButton
-        ></div
-      >
-    </section>
+  <CareFrame title="缺药上报" hide-title>
     <ServiceList
       section="shortages"
       title="缺药记录"
@@ -39,6 +7,39 @@
       :stats="statusStats(statuses)"
       :options="options"
     >
+      <template #actions>
+        <ElButton type="primary" :icon="Plus" @click="openService('shortages')">登记缺药</ElButton>
+      </template>
+      <template #notice>
+        <section v-if="low.length && can(803)" class="stock-notice mb-3"
+          ><div class="xz-line"
+            ><b>药品余量偏低</b
+            ><span class="xz-hint">按登记余量估算 3 天内用完，仅供参考</span></div
+          >
+          <div v-for="item in low" :key="item.v.id + drugKey(item.m)" class="xz-split xz-record"
+            ><span
+              >{{ person(item.v.patientId)?.name }} · {{ item.m.name }} {{ item.m.spec }} · 剩余
+              {{ item.m.remaining }} {{ item.m.stockUnit }}</span
+            >
+            <ElButton
+              link
+              type="primary"
+              @click="
+                openService(
+                  'shortages',
+                  item.v.patientId,
+                  0,
+                  item.m.name,
+                  '',
+                  drugKey(item.m),
+                  item.v.id
+                )
+              "
+              >登记缺药</ElButton
+            ></div
+          >
+        </section>
+      </template>
       <ElTableColumn label="上报药品" min-width="155"
         ><template #default="{ row }"
           >{{ row.drug }}<small>{{ row.spec }} {{ row.outcome }}</small></template
@@ -91,9 +92,20 @@
           .map((m) => ({ v, m }))
       )
   )
-  const statuses = ['待处理', '处理中', '已处理']
+  const statuses = ['未完成', '待处理', '处理中', '已处理']
   const options = [
-    { key: 'status', title: '处理状态', values: ['未完成', ...statuses] },
+    { key: 'status', title: '处理状态', values: statuses },
     { key: 'source', title: '上报来源', values: stockSources }
   ]
 </script>
+<style scoped>
+  .stock-notice {
+    padding: 12px 16px;
+    background: var(--xz-pale);
+    border-radius: 8px;
+  }
+  .stock-notice .xz-line,
+  .stock-notice .xz-split {
+    flex-wrap: wrap;
+  }
+</style>

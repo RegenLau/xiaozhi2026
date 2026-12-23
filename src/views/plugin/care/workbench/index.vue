@@ -172,21 +172,20 @@
             >绑定率 {{ percent(state.devices.length - unassigned, state.devices.length) }} 在线率
             {{ percent(state.devices.length - offline, state.devices.length) }}</small
           >
-          <button
-            class="xz-device-bar"
-            v-for="group in devices"
-            :key="group.kind"
-            @click="go('devices', { kind: group.kind })"
-          >
-            <div class="xz-split"
-              ><strong>{{ group.kind === '音箱' ? '小智音箱' : '智慧药盒' }}</strong
-              ><span
-                >在线 <b>{{ group.online }}</b> / {{ group.total }}</span
-              ></div
-            >
+          <button class="xz-device-bar" @click="go('devices')">
+            <div class="xz-split">
+              <strong>小智音箱</strong>
+              <span
+                >在线 <b>{{ state.devices.length - offline }}</b> / {{ state.devices.length }}</span
+              >
+            </div>
             <ElProgress
-              :percentage="group.total ? Math.round((group.online * 100) / group.total) : 0"
-              :color="group.kind === '音箱' ? '#4778ef' : '#18ac97'"
+              :percentage="
+                state.devices.length
+                  ? Math.round(((state.devices.length - offline) * 100) / state.devices.length)
+                  : 0
+              "
+              color="#4778ef"
               :show-text="false"
               :stroke-width="6"
             />
@@ -205,15 +204,7 @@
         <h2 v-if="can(803)">计划同步</h2>
         <div class="sync-stats" v-if="can(803)">
           <button
-            v-for="s in [
-              '已同步',
-              '待同步',
-              '同步失败',
-              '无设备',
-              '授权受限',
-              '下发中',
-              '等待回执'
-            ]"
+            v-for="s in planSyncStatuses"
             :key="s"
             @click="go('plans', { sync: s, status: '生效中' })"
             ><b>{{ live.filter((v) => v.sync === s).length }}</b
@@ -265,7 +256,7 @@
     User
   } from '@element-plus/icons-vue'
   import DayTrend from '../modules/DayTrend.vue'
-  import { percent, useCarePage, taskColors, deviceName } from '../model'
+  import { percent, useCarePage, taskColors, deviceName, planSyncStatuses } from '../model'
   import CareFrame from '../modules/CareFrame.vue'
   import PersonLabel from '../modules/PersonLabel.vue'
   defineOptions({ name: 'CareWorkbench' })
@@ -372,12 +363,6 @@
       }
     ].filter((m) => m.text !== '管理患者' || can(802))
   })
-  const devices = computed(() =>
-    ['音箱', '药盒'].map((kind) => {
-      const list = state.value.devices.filter((d) => d.kind === kind)
-      return { kind, total: list.length, online: list.filter((d) => d.online).length }
-    })
-  )
   const offline = computed(() => state.value.devices.filter((d) => !d.online).length)
   const unassigned = computed(() => state.value.devices.filter((d) => !d.patientId).length)
   const messages = computed(() =>
@@ -417,12 +402,12 @@
         open: () => go('conversations', { status: '待跟进' })
       },
       {
-        title: '主设备离线',
+        title: '已绑定音箱离线',
         permission: 805,
         tone: 'red',
         n: state.value.devices.filter((d) => !d.online && person(d.patientId)?.primary === d.id)
           .length,
-        open: () => go('devices', { status: '离线', role: '主提醒' })
+        open: () => go('devices', { status: '离线', bound: '已绑定' })
       },
       {
         title: '计划同步失败',
@@ -437,13 +422,6 @@
         tone: 'orange',
         n: state.value.patients.filter((p) => p.risk).length,
         open: () => go('patients', { risk: 1 })
-      },
-      {
-        title: '知情待确认',
-        permission: 802,
-        tone: 'blue',
-        n: state.value.patients.filter((p) => !p.archived && p.consentStatus === '待确认').length,
-        open: () => go('patients', { consent: '待确认', archive: '管理中' })
       }
     ].filter((a) => can(a.permission) && (a.title !== '异常患者' || can(804)))
   )

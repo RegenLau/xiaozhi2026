@@ -34,7 +34,7 @@
           @click="sample(true)"
           :disabled="reading"
         >
-          <ElIcon><User /></ElIcon><span><b>复诊处方</b><small>核对并关联已有患者档案</small></span
+          <ElIcon><User /></ElIcon><span><b>复诊处方</b><small>确认并关联已有患者档案</small></span
           ><ElIcon><ArrowRight /></ElIcon>
         </button>
         <div class="xz-callout mt-4">
@@ -109,7 +109,7 @@
           ><b>{{ m.name }}</b> {{ m.spec }}
           <small>{{ m.dose }} · 每日 {{ m.times.length }} 次 · {{ m.times.join('、') }}</small></div
         >
-        <small>下一步核对患者资料，药品用法与提醒时间可在用药方案中调整。</small>
+        <small>下一步确认患者资料，药品用法与提醒时间可在用药方案中调整。</small>
       </div>
     </div>
     <ElAlert v-if="error" class="mt-3" type="warning" :title="error" @close="error = ''" />

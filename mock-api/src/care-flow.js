@@ -1,5 +1,4 @@
 import { formatDateTime } from './helpers.js'
-import { shiftDay } from './care-data.js'
 import { check, find, validText } from './care-rules.js'
 
 export const medKey = (m) => [m.name, m.spec || '', m.maker || '', m.pack || ''].join('|')
@@ -32,9 +31,9 @@ export function note(c, patientId, actor, text, at = formatDateTime()) {
 }
 export function recordRx(c, p, number, source, actor, extra = {}) {
   if (!number) return
-  check(validText(number, 60), '请核对处方编号')
+  check(validText(number, 60), '请检查处方编号')
   const prior = c.prescriptions.find((r) => r.number === number)
-  check(!prior || prior.patientId === p.id, '其他档案已登记该处方，请先核对患者和处方来源')
+  check(!prior || prior.patientId === p.id, '其他档案已登记该处方，请检查患者和处方编号')
   if (!prior) {
     c.prescriptions.unshift({
       patientId: p.id,
@@ -50,12 +49,8 @@ export function recordRx(c, p, number, source, actor, extra = {}) {
 export function initFlow(c) {
   c.timeline = []
   c.prescriptions = []
-  c.incoming = []
   for (const p of c.patients) {
     p.dept = p.pharmacist === '林药师' ? 2 : 1
-    p.family.forEach((f) => {
-      f.authorized = p.consent && f.bound
-    })
     p.updated = p.created + ' 09:00'
     note(c, p.id, p.firstPharmacist, '建立档案 · ' + p.source, p.updated)
     if (p.rx)
@@ -82,25 +77,6 @@ export function initFlow(c) {
     const m = v.meds.find((m) => m.name === s.drug)
     Object.assign(s, { key: medKey(m), spec: m.spec, planId: v.id })
   }
-  const p = find(c.patients, 1)
-  const m = structuredClone(c.plans[0].meds[0])
-  m.times = ['08:00', '12:30', '18:00']
-  m.slots[1].time = '12:30'
-  c.incoming.push({
-    id: 1,
-    source: '智慧药盒',
-    original: 'BOX-P-001',
-    patientId: p.id,
-    name: p.name,
-    phone: p.phone,
-    document: p.document,
-    diagnosis: '高血压随访',
-    rx: 'BOX-RX-001',
-    meds: [m],
-    status: '待核对',
-    start: c.today,
-    end: shiftDay(c.today, 35)
-  })
 }
 export function deviceFields(c, d, b) {
   const sn = String(b.sn || d.sn || d.code)
@@ -112,54 +88,13 @@ export function deviceFields(c, d, b) {
     .replaceAll('-', ':')
   check(
     validText(sn, 64) && (!mac || /^([A-F0-9]{2}:){5}[A-F0-9]{2}$/.test(mac)),
-    '请核对 SN 与 MAC 地址'
+    '请检查 SN 与 MAC 地址'
   )
   check(
     !c.devices.some((x) => x.id !== d.id && (x.sn === sn || (mac && x.mac === mac))),
     'SN 或 MAC 地址已登记'
   )
   Object.assign(d, { sn, mac, periods: d.periods || [] })
-}
-export function applicable(c, p, a, who = '患者端') {
-  if (!a.ends.includes(who)) return false
-  const types = c.devices
-    .filter((d) => d.patientId === p.id)
-    .map((d) => (d.kind === '音箱' ? '小智音箱' : '智慧药盒'))
-  return types.length ? types.some((k) => a.devices.includes(k)) : a.devices.length === 2
-}
-export function agreementFor(c, p, who) {
-  return c.agreements.find((a) => applicable(c, p, a, who))
-}
-export function authorized(c, p, d) {
-  const a = agreementFor(c, p, '患者端')
-  return p.consent && a?.enabled && a.devices.includes(d.kind === '音箱' ? '小智音箱' : '智慧药盒')
-}
-export function signature(c, p, at, actor = '系统', reason = '', family) {
-  const who = family ? '家属端' : '患者端'
-  const a = agreementFor(c, p, who)
-  check(a, '无适用于当前档案的协议')
-  const status = family ? (family.authorized ? '已确认' : '已撤回') : p.consentStatus
-  check(status !== '已确认' || a.enabled, '适用协议已停用')
-  const signer = family?.name || p.name
-  c.signatures.unshift({
-    patientId: p.id,
-    signer,
-    version: a.version,
-    who,
-    status,
-    actor,
-    reason,
-    at
-  })
-  if (family) family.version = a.version
-  else p.signedVersion = a.version
-  note(
-    c,
-    p.id,
-    actor,
-    who + ' · ' + signer + ' · ' + status + ' V' + a.version + (reason ? ' · ' + reason : ''),
-    at
-  )
 }
 export function settle(c, actor) {
   for (const m of c.messages) {
@@ -204,15 +139,13 @@ export function familyAction(c, p, b) {
     p.contact = f.name + '（' + f.relation + '）'
   } else if (b.mode === '绑定') {
     check(!f.bound, '家属已绑定')
-    Object.assign(f, { bound: true, invited: false, authorized: false })
+    Object.assign(f, { bound: true, invited: false })
   } else {
-    check(f.bound && ['解绑', '授权', '撤回'].includes(b.mode), '请核对家属状态')
-    if (b.mode === '解绑') f.bound = false
-    const previous = f.authorized
-    f.authorized = b.mode === '授权'
-    if (previous !== f.authorized) signature(c, p, formatDateTime(), b.actor, b.note || b.mode, f)
+    check(f.bound && b.mode === '解绑', '请检查家属状态')
+    f.bound = false
   }
-  note(c, p.id, b.actor, '家属 · ' + f.name + ' · ' + b.mode)
+  const reason = b.mode === '解绑' && b.note ? ' · ' + b.note : ''
+  note(c, p.id, b.actor, '家属 · ' + f.name + ' · ' + b.mode + reason)
 }
 export function listExceptions(c, id) {
   return Object.entries(c.overrides).flatMap(([key, patch]) => {

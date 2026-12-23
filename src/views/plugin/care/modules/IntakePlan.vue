@@ -17,7 +17,7 @@
     <div class="xz-split mt-3 mb-3">
       <div class="xz-line"
         ><b>药品与提醒 · {{ meds.length }} 种</b>
-        <span v-if="pending" class="xz-warn">还有 {{ pending }} 种识别药品待核对</span>
+        <span v-if="pending" class="xz-warn">还有 {{ pending }} 种识别药品待确认</span>
       </div>
       <ElButton
         :icon="Plus"
