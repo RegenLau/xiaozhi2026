@@ -12,7 +12,7 @@
       <template v-if="original">
         <b>{{ person(id)?.name }} · {{ original.alias }} · {{ original.code }}</b>
         <p class="xz-hint mt-4"
-          >解绑后此音箱不再接收后续提醒，同时清除设备记忆及原小程序关联。患者档案与历史提醒记录保留。</p
+          >解绑后此音箱不再接收该患者的提醒。患者档案和历史记录保留，原小程序关联和记忆不会转给下一位患者。</p
         >
       </template>
       <template v-else>

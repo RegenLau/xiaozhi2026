@@ -150,13 +150,30 @@ function visibleMessage(c, m) {
   return view
 }
 
+// 同一设备可以先后服务多人。只认对话发生时的归属，不从当前 MAC 推断患者。
+export function patientConversations(c) {
+  return c.conversations.filter((r) => {
+    if (!c.patients.some((p) => p.id === r.patientId && !p.deleted)) return false
+    if (!r.deviceId) return r.source === '患者端'
+    const d = getDevice(c, r.deviceId)
+    return (
+      d?.code === r.deviceCode &&
+      d.periods.some(
+        (period) =>
+          period.patientId === r.patientId &&
+          period.start <= r.at &&
+          (!period.end || r.at < period.end)
+      )
+    )
+  })
+}
 export function serviceSnapshot(c, access) {
   const allow = (id) => !access || access.includes(id)
   return {
     health: allow(806) ? c.health : [],
     shortages: allow(807) ? c.shortages : [],
     messages: allow(808) ? c.messages.map((m) => visibleMessage(c, m)) : [],
-    conversations: allow(809) ? c.conversations : [],
+    conversations: allow(809) ? patientConversations(c) : [],
     memoryNodes: allow(802) ? c.memoryNodes : [],
     access: access || null
   }

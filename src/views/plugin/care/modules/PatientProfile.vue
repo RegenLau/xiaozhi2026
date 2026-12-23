@@ -48,6 +48,9 @@
             ></ElButton>
             <template #dropdown>
               <ElDropdownMenu>
+                <ElDropdownItem v-if="can(803) && !p.archived" @click="startIntake(0, id)"
+                  >追加处方</ElDropdownItem
+                >
                 <ElDropdownItem v-if="can(809)" @click="go('conversations', { patientId: id })"
                   >对话记录</ElDropdownItem
                 >
@@ -62,7 +65,7 @@
                 <ElDropdownItem v-if="!p.archived" divided @click="managePatient(p, 'archive')"
                   >归档患者</ElDropdownItem
                 >
-                <ElDropdownItem v-else divided @click="managePatient(p, 'remove')"
+                <ElDropdownItem divided @click="managePatient(p, 'remove')"
                   >删除档案</ElDropdownItem
                 >
               </ElDropdownMenu>
@@ -101,8 +104,14 @@
         <ElTabPane name="患者概览" label="患者概览"><PatientOverview :p="p" /></ElTabPane>
         <ElTabPane v-if="can(803)" name="提醒方案" label="提醒方案">
           <PatientOverview :p="p" plan-only />
-          <div v-if="prescriptions.length" class="mt-6"
-            ><h2>处方记录</h2>
+          <div class="mt-6">
+            <div class="xz-split"
+              ><h2>处方记录</h2>
+              <ElButton v-if="!p.archived" type="primary" link @click="startIntake(0, id)"
+                >追加处方</ElButton
+              ></div
+            >
+            <small v-if="!prescriptions.length">暂无处方记录</small>
             <div v-for="r in prescriptions" :key="r.number" class="xz-record xz-split">
               <span>{{ r.number }} · {{ displayLabel(r.source) }} · {{ r.at }}</span
               ><PrescriptionLink :id="id" :number="r.number" />
@@ -115,20 +124,27 @@
               <h2>基本信息</h2>
               <dl class="xz-facts">
                 <dt>管理药师</dt><dd>{{ p.pharmacist }}</dd
-                ><dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>出生日期</dt
-                ><dd>{{ p.birthday || '未填写' }}</dd> <dt>首次接诊</dt
-                ><dd>{{ p.firstPharmacist || '—' }}</dd
+                ><dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>年龄</dt><dd>{{ p.age }} 岁</dd>
+                <dt>首次接诊</dt><dd>{{ p.firstPharmacist || '—' }}</dd
                 ><dt>处方编号</dt><dd>{{ p.rx || '未关联' }}</dd> <dt>建档来源</dt
                 ><dd>{{ displayLabel(p.source) }}</dd
                 ><dt>建档日期</dt><dd>{{ p.created }}</dd> <dt>更新时间</dt
                 ><dd>{{ p.updated || p.created }}</dd>
               </dl>
-              <h2 class="mt-6">病史与过敏</h2>
+              <div class="xz-split mt-6"
+                ><h2>病史与过敏</h2
+                ><ElButton
+                  v-if="!p.archived"
+                  type="primary"
+                  link
+                  @click="editPatient(id, 0, '病史与过敏')"
+                  >编辑</ElButton
+                ></div
+              >
               <dl class="xz-facts medical-history">
                 <dt>诊断</dt><dd>{{ p.diagnosis || '未填写' }}</dd> <dt>慢病史</dt
-                ><dd>{{ p.history || '未填写' }}</dd> <dt>既往病史</dt
-                ><dd>{{ p.past || '未填写' }}</dd> <dt>过敏史</dt
-                ><dd>{{ p.allergy || '未填写' }}</dd>
+                ><dd>{{ [p.history, p.past].filter(Boolean).join('、') || '未填写' }}</dd>
+                <dt>过敏史</dt><dd>{{ p.allergy || '未填写' }}</dd>
               </dl>
             </div>
             <div>
@@ -145,8 +161,7 @@
               <div class="xz-record xz-split" v-for="(f, i) in p.family" :key="i"
                 ><div class="xz-line"
                   ><b>{{ f.name }}</b
-                  ><span>{{ f.relation }} {{ f.phone }}</span
-                  ><span v-if="f.primary" class="xz-tag blue">主要联系人</span></div
+                  ><span>{{ f.relation }} {{ f.phone }}</span></div
                 ></div
               ><ElEmpty v-if="!p.family.length" description="暂无联系人" :image-size="64" />
               <div class="xz-split mt-6"
@@ -195,11 +210,13 @@
     ui,
     go,
     schedules,
-    tasksFor
+    startIntake
   } = useCare()
   const p = computed(() => person(props.id))
   const speaker = computed(() => primary(props.id))
-  const today = computed(() => tasksFor(props.id))
+  const today = computed(() =>
+    (state.value.todayTasks || state.value.tasks).filter((t) => t.patientId === props.id)
+  )
   const prescriptions = computed(() =>
     state.value.prescriptions.filter((x) => x.patientId === props.id)
   )

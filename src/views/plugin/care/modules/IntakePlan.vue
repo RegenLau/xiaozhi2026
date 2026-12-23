@@ -3,13 +3,6 @@
     <div class="xz-split mt-3 mb-3">
       <div class="xz-line"
         ><b>药品与提醒 · {{ meds.length }} 种</b>
-        <span class="xz-muted">提醒至</span>
-        <ElDatePicker
-          v-model="plan.end"
-          style="width: 148px"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-        />
       </div>
       <ElButton
         :icon="Plus"
@@ -38,6 +31,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import { ElMessage } from 'element-plus'
   import { Plus } from '@element-plus/icons-vue'
   import type { Plan, Product } from '../api'
   import { productEntry, type Entry } from '../planning'
@@ -49,6 +43,15 @@
   const pickAt = ref<number>()
   function pick(p: Product) {
     if (pickAt.value === undefined) return
+    if (
+      meds.value.some(
+        (m, i) =>
+          i !== pickAt.value && m.name === p.name && m.spec === p.spec && m.maker === p.maker
+      )
+    ) {
+      ElMessage.warning('已添加该药品，请直接修改已有用药')
+      return
+    }
     const replacement = productEntry(p, props.routine)
     replacement.startDate = plan.value.start
     meds.value.splice(pickAt.value, 1, replacement)

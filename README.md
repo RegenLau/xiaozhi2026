@@ -5,7 +5,7 @@
 ## 基线与边界
 
 - 前端来自 [`saithink/saiadmin6.x`](https://github.com/saithink/saiadmin6.x) 的 `saiadmin-artd`，快照提交为 `25f2736d38de21910f135da2be0e3fc2e182b5ad`。
-- 保留官方动态菜单、系统管理、运维管理、工具、插件市场、仪表盘和个人中心页面。
+- 保留动态菜单、系统管理、运维管理、工具、仪表盘和个人中心。小智后台不提供插件市场和官方文档的菜单入口。
 - `.env` 继续使用 `VITE_ACCESS_MODE=backend`；菜单和权限由 Mock 的 `/core/system/menu` 与 `/core/system/user` 下发。
 - 所有数据只保存在 Mock 进程内，重启后恢复初始数据。
 - 旧仓库 `RegenLau/saiadmin-base` 未作为实现来源。

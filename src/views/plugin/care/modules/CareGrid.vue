@@ -100,7 +100,8 @@
   import { useTable } from '@/hooks/core/useTable'
   import type { ColumnOption } from '@/types/component'
   import { list, type Filters, type Section } from '../api'
-  import { useCare } from '../model'
+  import { matchingDevices } from '../services'
+  import { useCare, deviceCategory } from '../model'
   const props = defineProps<{
     section: Section
     hidden?: boolean
@@ -128,6 +129,21 @@
     props.section === 'plans' ? state.value.today : state.value.date
   )
   const read = async (params: Filters) => {
+    // 原站 device/list 一次返回全量设备，筛选和分页共用同一份响应。
+    if (props.section === 'devices') {
+      const { mini, category } = props.filters
+      const rows = matchingDevices(state.value, applied.value, String(mini || '')).filter(
+        (d) => !category || deviceCategory(d) === category
+      )
+      const current = Number(params.page || 1),
+        size = Number(params.limit || 10)
+      return {
+        records: rows.slice((current - 1) * size, current * size),
+        total: rows.length,
+        size,
+        current
+      }
+    }
     const r = await list(props.section, {
       ...params,
       ...props.filters,

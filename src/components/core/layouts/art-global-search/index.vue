@@ -63,7 +63,7 @@
               {{ formatMenuTitle(item.meta.title) }}
               <div
                 class="size-5 selected-icon select-none rounded-full text-g-500 flex-cc c-p"
-                @click.stop="deleteHistory(index)"
+                @click.stop="deleteHistory(item)"
               >
                 <ArtSvgIcon icon="ri:close-large-fill" class="text-xs" />
               </div>
@@ -112,8 +112,6 @@
   const searchVal = ref('')
   const searchResult = ref<AppRouteRecord[]>([])
   const historyMaxLength = 10
-
-  const { searchHistory: historyResult } = storeToRefs(userStore)
 
   const searchInput = ref<HTMLInputElement | null>(null)
   const highlightedIndex = ref(0)
@@ -168,6 +166,7 @@
 
   // 搜索逻辑
   const search = (val: string) => {
+    highlightedIndex.value = 0
     if (val) {
       searchResult.value = flattenAndFilterMenuItems(menuList.value, val)
     } else {
@@ -197,6 +196,13 @@
     items.forEach(flattenAndMatch)
     return result
   }
+
+  const historyResult = computed(() => {
+    const available = flattenAndFilterMenuItems(menuList.value, '')
+    return userStore.searchHistory.filter((entry) =>
+      available.some((item) => item.path === entry.path && item.name === entry.name)
+    )
+  })
 
   // 高亮控制并实现滚动条跟随
   const highlightPrevious = () => {
@@ -305,33 +311,17 @@
   }
 
   // 历史记录管理
-  const updateHistory = () => {
-    if (Array.isArray(historyResult.value)) {
-      userStore.setSearchHistory(historyResult.value)
-    }
-  }
-
   const addHistory = (item: AppRouteRecord) => {
-    const hasItemIndex = historyResult.value.findIndex(
-      (historyItem: AppRouteRecord) => historyItem.path === item.path
-    )
-
-    if (hasItemIndex !== -1) {
-      historyResult.value.splice(hasItemIndex, 1)
-    } else if (historyResult.value.length >= historyMaxLength) {
-      historyResult.value.pop()
-    }
-
-    const cleanedItem = { ...item }
+    const cleanedItem = { ...item, meta: { ...item.meta } }
     delete cleanedItem.children
     delete cleanedItem.meta.authList
-    historyResult.value.unshift(cleanedItem)
-    updateHistory()
+    const others = userStore.searchHistory.filter((entry) => entry.path !== item.path)
+    userStore.setSearchHistory([cleanedItem, ...others].slice(0, historyMaxLength))
   }
 
-  const deleteHistory = (index: number) => {
-    historyResult.value.splice(index, 1)
-    updateHistory()
+  const deleteHistory = (item: AppRouteRecord) => {
+    userStore.setSearchHistory(userStore.searchHistory.filter((entry) => entry.path !== item.path))
+    historyHIndex.value = 0
   }
 
   // 对话框控制

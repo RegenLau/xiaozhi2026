@@ -36,6 +36,15 @@ export function matchesPatient(state: CareState, p: Person, keyword: string) {
     p.code,
     p.rx,
     ...state.prescriptions.filter((r) => r.patientId === p.id).map((r) => r.number),
-    ...state.devices.filter((d) => d.patientId === p.id).map((d) => d.code)
+    ...state.devices.filter((d) => d.patientId === p.id).flatMap((d) => [d.code, d.mac, d.sn])
+  )
+}
+
+export function matchingDevices(state: CareState, keyword: string, mini: string) {
+  const patients = new Map(state.patients.map((p) => [p.id, p.name]))
+  return state.devices.filter(
+    (d) =>
+      matchesText(keyword, d.code, d.alias, d.sn, d.mac, patients.get(d.patientId)) &&
+      (!mini || mini === (d.mini ? '已绑定' : '未绑定'))
   )
 }

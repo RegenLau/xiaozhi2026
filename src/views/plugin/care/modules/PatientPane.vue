@@ -7,7 +7,7 @@
         >
         <ElInput
           v-model.trim="keyword"
-          placeholder="姓名、处方或设备号"
+          placeholder="姓名、手机、处方或设备号"
           :prefix-icon="Search"
           clearable
         />
@@ -27,14 +27,16 @@
               >{{ !primary(p.id) ? '未绑定' : primary(p.id)?.online ? '在线' : '离线' }}</span
             >
           </span>
-          <small v-if="p.rx">{{ p.rx }}</small>
+          <small v-if="p.rx || p.archived">{{
+            [p.rx, p.archived ? '已归档' : ''].filter(Boolean).join(' · ')
+          }}</small>
           <div class="summary"><slot name="summary" :patient="p" /></div>
         </button>
         <ElEmpty v-if="!people.length" :image-size="60" description="没有匹配患者" />
       </div>
     </aside>
     <div class="patient-content">
-      <template v-if="selected">
+      <div v-if="selected" v-show="inResults" :inert="!inResults">
         <div class="xz-split banner">
           <div class="xz-line">
             <span :class="['xz-avatar', 'v' + (selected.id % 5)]">{{ selected.name[0] }}</span>
@@ -69,19 +71,23 @@
           >
         </div>
         <slot :patient="selected" />
-      </template>
-      <ElEmpty v-else :description="id ? '未找到该患者，请从左侧重新选择' : '暂无患者'" />
+      </div>
+      <ElEmpty
+        v-if="!inResults"
+        :description="people.length ? '请从左侧选择患者' : keyword ? '没有匹配患者' : '暂无患者'"
+      />
     </div>
   </section>
 </template>
 <script setup lang="ts">
+  import { matchesPatient } from '../services'
   import { Search } from '@element-plus/icons-vue'
   import { useCare } from '../model'
-  const { state, can, primary, showPatient } = useCare()
+  const { state, can, primary, showPatient, grid } = useCare()
   const route = useRoute(),
     router = useRouter()
   const props = defineProps<{ includeArchived?: boolean; order?: number[] }>()
-  const keyword = ref('')
+  const keyword = toRef(grid, 'keyword')
   const candidates = computed(() => {
     const rows = state.value.patients.filter((p) => props.includeArchived || !p.archived)
     if (props.order) {
@@ -97,15 +103,17 @@
   )
   const selected = computed(() => candidates.value.find((p) => p.id === id.value))
   const people = computed(() =>
-    candidates.value.filter((p) =>
-      [p.name, p.rx, primary(p.id)?.code].some((v) =>
-        v?.toLowerCase().includes(keyword.value.toLowerCase())
-      )
-    )
+    candidates.value.filter((p) => matchesPatient(state.value, p, keyword.value))
   )
+  // 隐藏不匹配的详情，保留工作区和它的未保存修改拦截器。
+  const inResults = computed(() => people.value.some((p) => p.id === id.value))
+  watch(inResults, (show) => {
+    if (!show) emit('hidden')
+  })
+  const emit = defineEmits<{ hidden: [] }>()
   function select(patientId: number) {
     if (patientId !== id.value)
-      router.replace({ path: route.path, query: { ...route.query, patientId } })
+      router.replace({ path: route.path, query: { ...route.query, patientId, date: undefined } })
   }
 </script>
 <style scoped>

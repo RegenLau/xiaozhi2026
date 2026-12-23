@@ -22,27 +22,16 @@
                 ><ElRadio value="男">男</ElRadio><ElRadio value="女">女</ElRadio></ElRadioGroup
               ></ElFormItem
             >
-            <ElFormItem label="出生日期 / 年龄" required
-              ><div class="xz-line"
-                ><ElDatePicker
-                  v-model="form.birthday"
-                  value-format="YYYY-MM-DD"
-                  type="date"
-                  style="width: 162px"
-                  placeholder="出生日期"
-                  @change="birthdayChanged" /><ElInputNumber
-                  v-model="form.age"
-                  :disabled="!!form.birthday"
-                  :min="0"
-                  :max="120"
-                  :precision="0"
-                  placeholder="岁"
-                  style="width: 102px"
-                  controls-position="right" /></div
-            ></ElFormItem>
-            <ElFormItem label="身份证号"
-              ><ElInput v-model="form.document" maxlength="22" placeholder="选填，请勿录入真实证件"
-            /></ElFormItem>
+            <ElFormItem label="年龄" required
+              ><ElInputNumber
+                v-model="form.age"
+                :min="0"
+                :max="120"
+                :precision="0"
+                controls-position="right"
+              />
+              岁</ElFormItem
+            >
             <ElFormItem label="处方编号"
               ><ElInput v-model="form.rx" maxlength="35" placeholder="选填"
             /></ElFormItem>
@@ -80,11 +69,7 @@
               /></ElSelect>
               <ElInput v-model="f.phone" maxlength="11" placeholder="手机号" />
             </div>
-            <div class="xz-split mt-3"
-              ><div class="xz-line"
-                ><ElRadio :model-value="f.primary" :value="true" @change="mainFamily(i)"
-                  >主要联系人</ElRadio
-                ></div
+            <div class="xz-line mt-3"
               ><ElButton type="danger" link @click="removeFamily(i)">移除</ElButton></div
             >
           </div>
@@ -92,23 +77,10 @@
         </ElTabPane>
         <ElTabPane label="病史与过敏" name="病史与过敏">
           <ElForm label-position="top"
-            ><ElFormItem v-for="(v, k) in fields" :key="k" :label="v">
-              <div v-if="k === 'history' || k === 'allergy'" class="xz-line mb-2">
-                <ElCheckTag
-                  v-for="item in options[k]"
-                  :key="item"
-                  :checked="values(k).includes(item)"
-                  @change="toggle(k, item)"
-                  >{{ item }}</ElCheckTag
-                >
-              </div>
-              <ElInput
-                v-model="form[k]"
-                maxlength="200"
-                type="textarea"
-                :rows="2"
-                :placeholder="'填写' + v" /></ElFormItem
+            ><ElFormItem label="诊断信息"
+              ><ElInput v-model="form.diagnosis" maxlength="200" /></ElFormItem
           ></ElForm>
+          <HistoryFields v-model:history="form.history" v-model:allergy="form.allergy" />
         </ElTabPane>
       </ElTabs>
     </div>
@@ -119,39 +91,15 @@
   </ElDrawer>
 </template>
 <script setup lang="ts">
+  import HistoryFields from './HistoryFields.vue'
   import { ElMessage } from 'element-plus'
   import { useCare } from '../model'
   const { state, ui, person, busy, save } = useCare()
   const section = ref(ui.archiveTab)
   const original = person(ui.editId)!
   const form = reactive({ ...original, family: original.family.map((f) => ({ ...f })) })
-  const fields = {
-    diagnosis: '诊断信息',
-    history: '慢病史',
-    past: '既往病史',
-    allergy: '过敏史及反应'
-  }
-  const options = {
-    history: ['高血压', '糖尿病', '冠心病', '高脂血症'],
-    allergy: ['青霉素', '头孢类', '磺胺类', '阿司匹林']
-  }
-  type Field = keyof typeof options
-  const values = (k: Field) =>
-    form[k]
-      .split('、')
-      .map((v) => v.trim())
-      .filter(Boolean)
-  function toggle(k: Field, item: string) {
-    form[k] = (
-      values(k).includes(item) ? values(k).filter((v) => v !== item) : [...values(k), item]
-    ).join('、')
-  }
-  function birthdayChanged() {
-    const b = form.birthday,
-      t = state.value.today
-    if (b)
-      form.age = Number(t.slice(0, 4)) - Number(b.slice(0, 4)) - Number(t.slice(5) < b.slice(5))
-  }
+  form.history = [form.history, form.past].filter(Boolean).join('、')
+  form.past = ''
   function mainFamily(index: number) {
     form.family.forEach((f, i) => (f.primary = i === index))
   }
@@ -183,7 +131,11 @@
     if (
       await save(
         'patients/update',
-        { ...form, contact: form.family.find((f) => f.primary)?.name || '' },
+        {
+          ...form,
+          birthday: form.age === original.age ? form.birthday : '',
+          contact: form.family.find((f) => f.primary)?.name || ''
+        },
         '患者档案已更新'
       )
     )

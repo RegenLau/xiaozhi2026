@@ -1,4 +1,5 @@
 import request from '@/utils/http'
+import { readCare, patientList, addPatient, deletePatient } from './xiaozhi'
 export type Family = {
   name: string
   phone: string
@@ -165,7 +166,13 @@ export type RxDetails = {
   issued: string
   diagnosis: string
 }
-export type Evidence = { image?: string; original: Medicine[]; source: string; details?: RxDetails }
+export type Evidence = {
+  image?: string
+  original: Medicine[]
+  items?: Medicine[]
+  source: string
+  details?: RxDetails
+}
 export type IntakeRecognition = { patient: ImportPerson; details: RxDetails; meds: Medicine[] }
 export type Exception = {
   id: string
@@ -234,6 +241,9 @@ export interface Task {
   records?: { status: string; note: string; at: string; operator: string }[]
 }
 export interface CareState {
+  patientCount?: number
+  deviceStats?: { total: number; online: number; offline: number; pending: number }
+  todayTasks?: Task[]
   actor: string
   scope: string
   followUps: Task[]
@@ -365,10 +375,12 @@ interface Actions {
       scanId?: number
       checked?: boolean
       evidence?: Evidence
-      plan?: Pick<Plan, 'title' | 'meds' | 'start' | 'end'>
+      ticket?: string
+      plan?: Pick<Plan, 'title' | 'meds' | 'start' | 'end'> & { id?: number }
     }
   'patients/save': Info & Binding & { scanId?: number; checked?: boolean }
   'patients/manage': {
+    release?: boolean
     id: number
     action:
       | 'archive'
@@ -400,6 +412,8 @@ interface Actions {
   'patients/import/save': { rows: ImportPerson[] }
   'devices/import/save': { rows: ImportDevice[] }
   'devices/manage': {
+    ticket?: string
+    patientId?: number
     id?: number
     index?: number
     text?: string
@@ -423,6 +437,7 @@ interface Actions {
   'devices/destroy': { ids: number[] }
   'plans/save': Omit<Plan, 'id'>
   'plans/update': Plan
+  'tasks/daily': { patientId: number; date: string; items: Pick<Task, 'id' | 'dose' | 'time'>[] }
   'tasks/update': {
     patientId?: number
     id: string
@@ -448,10 +463,18 @@ export function previewChange(data: Plan | Actions['patients/manage']) {
     data
   })
 }
-export function overview(date?: string) {
-  return request.get<CareState>({ url: base + 'overview', params: { date } })
-}
-export function list(section: Section, params: Filters) {
+export const overview = readCare
+export async function list(section: Section, params: Filters) {
+  if (section === 'patients') {
+    const page = await patientList(params)
+    return {
+      data: page.data,
+      total: page.total,
+      per_page: page.perPage,
+      current_page: page.currentPage,
+      last_page: page.lastPage
+    }
+  }
   return request.get<
     Api.Common.ApiPage<PatientRow | Device | Task | Stock | Reading | ReadingDay | Notice>
   >({
@@ -465,11 +488,27 @@ export function change<T extends Action>(
   revision: number,
   viewDate: string
 ) {
+  if (path === 'patients/intake/save' && !('id' in payload && payload.id))
+    return addPatient({ ...payload, revision, viewDate })
+  if (
+    path === 'patients/manage' &&
+    'action' in payload &&
+    payload.action === 'remove' &&
+    'id' in payload &&
+    payload.id
+  )
+    return deletePatient(payload.id, revision, viewDate)
   const method = path.endsWith('/save') ? 'post' : path.endsWith('/destroy') ? 'del' : 'put'
   return request[method]<CareState>({ url: base + path, data: { ...payload, revision, viewDate } })
 }
 
-export function recognizeIntake(data: { type?: string; example?: boolean; patientId?: number }) {
+export function recognizeIntake(data: {
+  type: string
+  image: string
+  kind: 'prescription' | 'package' | 'barcode'
+  used: string[]
+  patientId?: number
+}) {
   return request.post<IntakeRecognition>({ url: base + 'patients/recognize', data })
 }
 export function recognize(data: { type?: string; example?: boolean }) {

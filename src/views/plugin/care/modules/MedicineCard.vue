@@ -33,11 +33,8 @@
           placeholder="数量"
       /></label>
       <label
-        >单位<ElSelect v-model="item.unit" filterable allow-create default-first-option
-          ><ElOption
-            v-for="u in ['片', '粒', '袋', '支', 'mg', 'g', 'ml', '滴']"
-            :key="u"
-            :value="u" /></ElSelect
+        >单位<ElSelect v-model="item.unit"
+          ><ElOption v-for="u in ['片', '粒', '袋', '支', 'ml']" :key="u" :value="u" /></ElSelect
       ></label>
       <label
         >药品数量<ElInputNumber
@@ -47,9 +44,9 @@
           placeholder="选填"
       /></label>
       <label
-        >数量单位<ElSelect v-model="item.quantityUnit" filterable allow-create default-first-option
+        >数量单位<ElSelect v-model="item.quantityUnit"
           ><ElOption
-            v-for="v in ['片', '粒', '袋', '支', '瓶', '盒', 'ml', 'g', 'mg']"
+            v-for="v in ['盒', '瓶', '板', '袋', '支', '片', '粒']"
             :key="v"
             :value="v" /></ElSelect
       ></label>
@@ -58,42 +55,11 @@
           ><ElOption v-for="n in 4" :key="n" :value="n" :label="'每日 ' + n + ' 次'" /></ElSelect
       ></label>
     </div>
-    <div class="rx-slot xz-muted"
-      ><span>用法</span><span>关联作息</span><span>偏移（分钟）</span><span>提醒时间</span></div
-    >
+    <div class="rx-slot xz-muted"><span>用法</span><span>提醒时间</span><span>关联作息</span></div>
     <div v-for="(slot, i) in item.slots" :key="i" class="rx-slot">
-      <ElSelect
-        v-model="slot.guide"
-        filterable
-        allow-create
-        default-first-option
-        @change="guideChange(slot, i)"
-      >
-        <ElOption
-          v-for="g in ['遵医嘱', '餐前', '餐后', '睡前', '空腹', '随餐']"
-          :key="g"
-          :value="g"
-        />
+      <ElSelect v-model="slot.guide" @change="guideChange(slot, i)">
+        <ElOption v-for="g in ['餐后', '餐前', '睡前', '空腹', '遵医嘱']" :key="g" :value="g" />
       </ElSelect>
-      <ElSelect v-model="slot.anchor" @change="sync(slot)">
-        <ElOption label="固定时间" :value="-1" /><ElOption
-          v-for="(m, j) in mealLabels"
-          :key="m"
-          :label="m + ' ' + routine[j]"
-          :value="j"
-        />
-      </ElSelect>
-      <ElInputNumber
-        v-if="slot.anchor !== -1"
-        v-model="slot.offset"
-        controls-position="right"
-        :min="-180"
-        :max="180"
-        :precision="0"
-        :step="5"
-        @change="sync(slot)"
-      />
-      <span v-else class="xz-muted">不随作息变动</span>
       <ElTimePicker
         :model-value="slot.time"
         :clearable="false"
@@ -102,6 +68,9 @@
         placeholder="选择时间"
         @change="setTime(slot, $event)"
       />
+      <span class="xz-muted">{{
+        slot.anchor === -1 ? '固定时间' : mealLabels[slot.anchor] + ' ' + routine[slot.anchor]
+      }}</span>
     </div>
     <div class="xz-split mt-3"
       ><small>手动改时间后改为固定提醒</small>
@@ -172,3 +141,9 @@
     slots.sort((a, b) => a.time.localeCompare(b.time))
   }
 </script>
+
+<style scoped>
+  .xz-medicine .rx-slot {
+    grid-template-columns: minmax(112px, 1fr) minmax(126px, 1fr) minmax(90px, 1fr);
+  }
+</style>

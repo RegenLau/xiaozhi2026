@@ -16,6 +16,7 @@
       >
       <dl class="xz-facts">
         <dt>设备编号</dt><dd>{{ detail.code }}</dd
+        ><dt>MAC 地址</dt><dd>{{ detail.mac }}</dd
         ><dt>绑定患者</dt><dd>{{ person(detail.patientId)?.name || '待分配' }}</dd> <dt>小程序</dt
         ><dd>{{ detail.mini ? '已绑定' : '未绑定' }}</dd
         ><dt>绑定日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
@@ -33,9 +34,11 @@
           >连通测试</ElButton
         >
         <ElButton @click="ui.memoryDevice = detail.id">设备记忆体</ElButton>
-        <ElButton v-if="detail.patientId && can(802)" @click="ui.miniDevice = detail.id">{{
-          detail.mini ? '解除小程序绑定' : '扫码绑定小程序'
-        }}</ElButton>
+        <ElButton
+          v-if="detail.patientId && !detail.mini && can(802)"
+          @click="ui.miniDevice = detail.id"
+          >扫码绑定小程序</ElButton
+        >
       </div>
       <p v-if="!detail.online" class="xz-hint">音箱离线，恢复连接后可测试。</p>
       <p v-else-if="detail.lastAction" class="xz-hint">{{ detail.lastAction }}</p>
@@ -67,51 +70,55 @@
     <div class="xz-body">
       <div class="xz-split"
         ><b>{{ mem.code }} · {{ person(mem.patientId)?.name || '待分配' }}</b>
-        <ElButton
-          :loading="busy"
-          @click="save('devices/manage', { id: mem.id, action: 'refreshMemory' }, '记忆已刷新')"
-          >刷新</ElButton
-        >
+        <ElButton :loading="reading" @click="refreshMemory">刷新</ElButton>
       </div>
-      <small v-if="mem.memoryRead">读取于 {{ mem.memoryRead }}</small>
-      <div v-for="(text, index) in mem.memories" :key="text + index" class="xz-split xz-record">
+      <small v-if="memory?.readAt">读取于 {{ memory?.readAt }}</small>
+      <div v-for="(text, index) in memory?.items" :key="text + index" class="xz-split xz-record">
         <span>{{ text }}</span
         ><ElButton link type="danger" :disabled="busy" @click="forget(index, text)">清除</ElButton>
       </div>
-      <ElEmpty v-if="!mem.memories.length" :image-size="70" description="暂无设备记忆" />
+      <ElAlert v-if="memoryError" type="warning" title="读取失败，请刷新后重试" :closable="false" />
+      <ElEmpty
+        v-else-if="!reading && !memory?.items.length"
+        :image-size="70"
+        description="暂无设备记忆"
+      />
     </div>
   </ElDrawer>
   <ElDialog
     v-if="mini"
     :model-value="true"
-    :title="mini.mini ? '解除小程序绑定' : '扫码绑定小程序用户'"
-    width="416px"
+    title="扫码绑定小程序用户"
+    width="440px"
     align-center
     append-to-body
+    :close-on-click-modal="false"
+    :show-close="!busy"
+    :close-on-press-escape="!busy"
     @close="ui.miniDevice = 0"
   >
     <div class="xz-body text-center">
       <b>{{ person(mini.patientId)?.name }} · {{ mini.code }}</b>
-      <p v-if="mini.mini" class="xz-hint">仅解除小程序关联，患者仍绑定当前音箱。</p>
-      <template v-else>
-        <div class="qr"
-          ><QrcodeVue :size="160" :value="'xiaozhi-local:bind/' + mini.id + '/' + state.revision"
-        /></div>
-        <p>请患者扫码后确认绑定</p>
-      </template>
+      <MiniBinding
+        v-if="!mini.mini && !busy && !miniError"
+        :device-id="mini.id"
+        :patient-id="mini.patientId"
+        @scanned="bindMini"
+      />
+      <p v-else class="xz-hint">{{
+        miniError ? '未完成绑定，请刷新后重新出示绑定码' : '已收到扫码回执，正在绑定…'
+      }}</p>
     </div>
-    <template #footer>
-      <ElButton @click="ui.miniDevice = 0">取消</ElButton>
-      <ElButton :type="mini.mini ? 'danger' : 'primary'" :loading="busy" @click="toggleMini">{{
-        mini.mini ? '确认解除' : '已扫码，确认绑定'
-      }}</ElButton>
-    </template>
+    <template #footer
+      ><ElButton :disabled="busy" @click="ui.miniDevice = 0">关闭</ElButton></template
+    >
   </ElDialog>
 </template>
 <script setup lang="ts">
-  import QrcodeVue from 'qrcode.vue'
+  import MiniBinding from './MiniBinding.vue'
+  import { readMemory } from '../api/xiaozhi'
   import { useCare, confirmAction } from '../model'
-  const { ui, state, device, person, can, busy, save, startIntake, binding, go } = useCare()
+  const { ui, device, person, can, busy, save, startIntake, binding, go } = useCare()
   const detail = computed(() => device(ui.deviceId))
   const mem = computed(() => device(ui.memoryDevice))
   const mini = computed(() => device(ui.miniDevice))
@@ -119,31 +126,56 @@
     ui.deviceDetail = false
     startIntake(id)
   }
+  const memory = ref<Awaited<ReturnType<typeof readMemory>>>()
+  const reading = ref(false),
+    memoryError = ref(false),
+    miniError = ref(false)
+  let version = 0
+  async function refreshMemory() {
+    const target = mem.value
+    const current = ++version
+    memory.value = undefined
+    if (!target) return
+    reading.value = true
+    memoryError.value = false
+    try {
+      const data = await readMemory(target.id)
+      if (current !== version) return
+      if (data.patientId !== target.patientId) memoryError.value = true
+      else memory.value = data
+    } catch {
+      if (current === version) memoryError.value = true
+    } finally {
+      if (current === version) reading.value = false
+    }
+  }
+  watch(() => ui.memoryDevice, refreshMemory, { immediate: true })
+  watch(
+    () => ui.miniDevice,
+    () => {
+      miniError.value = false
+    }
+  )
   async function forget(index: number, text: string) {
     const id = mem.value?.id
-    if (id && (await confirmAction('清除「' + text + '」后无法恢复。', '清除单条记忆', '确认清除')))
-      await save('devices/manage', { id, action: 'forget', index, text }, '该条记忆已清除')
-  }
-  async function toggleMini() {
-    const d = mini.value
     if (
-      d &&
-      (await save(
+      id &&
+      (await confirmAction('清除「' + text + '」后无法恢复。', '清除单条记忆', '确认清除')) &&
+      (await save('devices/manage', { id, action: 'forget', index, text }, '该条记忆已清除'))
+    )
+      await refreshMemory()
+  }
+  async function bindMini(ticket: string) {
+    const d = mini.value
+    if (!d || d.mini) return
+    if (
+      await save(
         'devices/manage',
-        { id: d.id, action: 'mini' },
-        d.mini ? '已解除小程序绑定' : '已绑定小程序用户'
-      ))
+        { id: d.id, patientId: d.patientId, ticket, action: 'mini' },
+        '已绑定小程序用户'
+      )
     )
       ui.miniDevice = 0
+    else miniError.value = true
   }
 </script>
-<style scoped>
-  .qr {
-    display: flex;
-    justify-content: center;
-    background: white;
-    width: 184px;
-    padding: 12px;
-    margin: 16px auto;
-  }
-</style>

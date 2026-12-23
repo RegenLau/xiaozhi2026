@@ -1,3 +1,4 @@
+import { registerXiaozhi, xzPath, fromWire } from './xiaozhi.js'
 import {
   initFlow,
   note,
@@ -32,6 +33,7 @@ import {
   serviceList,
   reconcile,
   serviceSnapshot,
+  patientConversations,
   closeReport,
   recordDelivery,
   processScheduled
@@ -294,6 +296,7 @@ function snapshot(c, date, access) {
     date,
     examples: scanExamples(c),
     week: summarize(0),
+    todayTasks: date === today ? undefined : current,
     tasks: date === today ? current : schedule(c, date)
   }
 }
@@ -313,7 +316,15 @@ function bind(c, patientId, ids, primary) {
     if (d.patientId === p.id && !ids.includes(d.id)) {
       logDevice(d, p.id, '解除绑定')
       const period = d.periods.find((x) => !x.end)
-      if (period) period.end = formatDateTime()
+      if (period) {
+        period.end = c.today + ' ' + c.clock + ':59'
+        ;(c.bindingHistory ??= []).push({
+          deviceId: d.id,
+          ...period,
+          mini: d.mini,
+          memories: d.memories
+        })
+      }
       note(c, p.id, c.operator, '解绑 ' + d.code)
       Object.assign(d, {
         patientId: 0,
@@ -324,9 +335,9 @@ function bind(c, patientId, ids, primary) {
         lastAction: ''
       })
     } else if (!d.patientId && ids.includes(d.id)) {
-      Object.assign(d, { patientId: p.id, bound: c.today })
+      Object.assign(d, { patientId: p.id, bound: c.today, mini: false, memories: [] })
       logDevice(d, p.id, '绑定设备')
-      d.periods.push({ patientId: p.id, start: formatDateTime(), end: '' })
+      d.periods.push({ patientId: p.id, start: c.today + ' ' + c.clock + ':59', end: '' })
       note(c, p.id, c.operator, '绑定 ' + d.code)
     }
   }
@@ -524,6 +535,20 @@ function saveIntake(c, b) {
           /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(evidence.image)),
       '请重新拍摄或选择处方图片'
     )
+    if (evidence.items !== undefined)
+      check(
+        Array.isArray(evidence.items) &&
+          evidence.items.length <= 15 &&
+          evidence.items.every(
+            (m) =>
+              m &&
+              validText(m.name) &&
+              Array.isArray(m.times) &&
+              m.times.every(timeOk) &&
+              typeof m.dose === 'string'
+          ),
+        '请检查带入的药品信息'
+      )
     const d = evidence.details
     check(
       d &&
@@ -575,9 +600,12 @@ function saveIntake(c, b) {
       Array.isArray(plan.meds) && plan.meds.every((m) => m && Number.parseFloat(m.dose) > 0),
       '请补全药品与单次剂量'
     )
+    const prior = c.plans.find((v) => v.patientId === id && v.end >= c.today)
+    check(!prior || (b.id && plan.id === prior.id), '已有提醒方案，请先确认当前用药')
     changePlan(
       c,
       {
+        id: plan.id,
         patientId: id,
         title: plan.title,
         meds: plan.meds,
@@ -588,9 +616,10 @@ function saveIntake(c, b) {
         evidence,
         dispatch: true
       },
-      false
+      !!prior
     )
   }
+  p.updated = formatDateTime()
   return id
 }
 function dayOkAny(date) {
@@ -604,7 +633,22 @@ function patientAction(c, b) {
   const p = find(c.patients, b.id)
   check(!p.deleted, '该档案已删除')
   if (b.action === 'restore') {
+    check(p.archived, '患者已在管理中')
+    p.updated = formatDateTime()
     p.archived = false
+    return
+  }
+  if (b.release && ['archive', 'remove'].includes(b.action)) {
+    check(!p.archived || b.action === 'remove', '该患者已归档')
+    if (!p.archived) {
+      if (p.primary) bind(c, p.id, [], 0)
+      for (const plan of c.plans.filter((v) => v.patientId === p.id && v.end >= c.today))
+        closePlan(c, plan, shiftDay(c.today, -1), '患者退出管理')
+    }
+    p.archived = true
+    p.deleted = b.action === 'remove'
+    p.updated = formatDateTime()
+    note(c, p.id, b.actor, p.deleted ? '删除档案' : '归档患者')
     return
   }
   if (b.action === 'remove') {
@@ -756,7 +800,9 @@ function closePlan(c, plan, end, reason) {
   c.plans = c.plans.filter((p) => p.start <= p.end)
 }
 function changePlan(c, b, edit) {
-  const { patientId, title, start, end, meds } = b
+  const { patientId, title, start, meds } = b
+  // 日期引擎只接受 20xx 年。无结束日期的整体方案覆盖整个可排程范围。
+  const end = b.end === '' ? '2099-12-31' : b.end
   const patient = activePatient(c, patientId)
   check(
     dayOk(start) && dayOk(end) && start >= c.today && start <= end,
@@ -915,6 +961,30 @@ function planAction(c, b) {
     note(c, p.id, b.actor, plan.title + ' · ' + (plan.syncIssue || '设备已回执'))
     if (!plan.syncIssue) plan.lastSync = formatDateTime()
   } else check(false, '无效操作')
+}
+function saveDaily(c, b) {
+  check(b.date === c.today && Array.isArray(b.items) && b.items.length, '请提交今日提醒调整')
+  activePatient(c, b.patientId)
+  const rows = schedule(c, b.date).filter((t) => t.patientId === b.patientId)
+  const edits = new Map(b.items.map((item) => [item.id, item]))
+  check(edits.size === b.items.length, '请勿重复提交同一条提醒')
+  for (const item of b.items) {
+    const task = find(rows, item.id)
+    check(task.status === '待提醒' && task.time > c.clock, '仅可调整未执行的提醒')
+    check(
+      timeOk(item.time) &&
+        item.time > c.clock &&
+        validText(item.dose, 30) &&
+        parseFloat(item.dose) > 0,
+      '请检查提醒时间和剂量'
+    )
+  }
+  const times = rows.map((r) => r.drug + '@' + (edits.get(r.id)?.time ?? r.time))
+  check(new Set(times).size === times.length, '同一药品的提醒时间不能重复')
+  for (const { id, time, dose } of b.items) {
+    c.overrides[id] = { ...c.overrides[id], time, dose: dose.trim(), changed: true }
+  }
+  note(c, b.patientId, b.actor, '调整今日提醒 · ' + edits.size + ' 次')
 }
 function taskWrite(c, b) {
   const { date, id, action } = b
@@ -1150,7 +1220,9 @@ function list(c, section, q, access) {
       p.code,
       p.rx,
       ...c.prescriptions.filter((r) => r.patientId === p.id).map((r) => r.number),
-      ...byPatient(p.id).map((d) => d.code)
+      ...(!access || access.includes(805)
+        ? byPatient(p.id).flatMap((d) => [d.code, d.mac, d.sn])
+        : [])
     )
   const status = (value) => !q.status || q.status === value
   const live = c.patients.filter((p) => !p.deleted)
@@ -1279,9 +1351,13 @@ export function changeStaff(state, req, res) {
   res.json(success({}, '已转交'))
 }
 function scoped(c, req) {
-  if (!req.careScope || req.careScope === '全部患者') return c
-  const patients = c.patients.filter((p) =>
-    req.careScope === '本人管理' ? p.pharmacist === req.careActor : p.dept === req.careDept
+  const unrestricted = !req.careScope || req.careScope === '全部患者'
+  if (unrestricted && !c.patients.some((p) => p.deleted)) return c
+  const patients = c.patients.filter(
+    (p) =>
+      !p.deleted &&
+      (unrestricted ||
+        (req.careScope === '本人管理' ? p.pharmacist === req.careActor : p.dept === req.careDept))
   )
   const ids = new Set(patients.map((p) => p.id))
   const keep = (r) => ids.has(r.patientId)
@@ -1318,7 +1394,7 @@ function allowWrite(c, req, path, b) {
   )
     check(!b.pharmacist || b.pharmacist === req.careActor, '只能为本人建档')
   let id = b.patientId
-  if (key === 'tasks') id = find(schedule(c, b.date), b.id).patientId
+  if (path === 'tasks/update') id = find(schedule(c, b.date), b.id).patientId
   if (key === 'patients' && b.id) id = b.id
   if (id)
     check(
@@ -1374,7 +1450,7 @@ export function registerCare(app, state) {
         catalog: []
       })
     if (!has(804)) {
-      Object.assign(data, { tasks: [], followUps: [], pendingReview: [], week: [] })
+      Object.assign(data, { tasks: [], todayTasks: [], followUps: [], pendingReview: [], week: [] })
       data.patients.forEach((p) => {
         p.week = []
         p.risk = false
@@ -1385,20 +1461,36 @@ export function registerCare(app, state) {
     return data
   }
   const base = '/app/care/'
-  function handle(fn) {
+  function handle(fn, code = 200) {
     return (req, res, next) => {
       try {
         state.care.staff = staffNames(state)
-        res.json(success(fn(req)))
+        res.json({ ...success(fn(req)), code })
       } catch (e) {
         if (e instanceof Invalid) res.json(failure(422, e.message))
         else next(e)
       }
     }
   }
+  const checkTicket = registerXiaozhi(app, {
+    handle,
+    view: (req) => scoped(state.care, req),
+    respond,
+    list,
+    schedule,
+    plans: (c) => c.plans.map((p) => ({ ...p, sync: planSync(c, p) }))
+  })
   app.get(
     base + 'overview',
-    handle((req) => respond(state.care, req.query.date || state.care.today, req))
+    handle((req) => {
+      const data = respond(state.care, req.query.date || state.care.today, req)
+      if (req.query.split) {
+        data.patientCount = data.patients.length
+        Object.assign(data, { devices: [], products: [], plans: [], tasks: [], conversations: [] })
+        if (!req.careAccess || req.careAccess.includes(802)) data.patients = []
+      }
+      return data
+    })
   )
   for (const section of ['devices', 'patients', 'plans', 'tasks']) {
     app.get(
@@ -1427,48 +1519,68 @@ export function registerCare(app, state) {
       })
     )
   }
-  const write = (method, path, fn) => {
+  const write = (method, path, fn, endpoint) => {
     app[method](
-      base + path,
-      handle((req) => {
-        const b = { ...req.body, actor: req.careActor || '系统管理员' }
-        check(b.revision === state.care.revision, '数据已变化，请刷新后再操作')
-        if (req.carePreview && path === 'tasks/update')
-          check(b.date === state.care.today, '仅可保存今日调整')
-        allowWrite(state.care, req, path, b)
-        const c = structuredClone(state.care)
-        c.operator = b.actor
-        c.dept = req.careDept || 1
-        const id = fn(c, b)
-        if (b.patientId && path.endsWith('manage')) {
-          const group = path.split('/')[0]
-          const record = c[group]?.find((x) => x.id === (id || b.id))
-          const label = {
-            shortages: '缺药',
-            health: '指标',
-            conversations: '对话',
-            messages: '消息'
-          }[group]
-          if (label)
-            note(
-              c,
-              b.patientId,
-              b.actor,
-              [label, record?.title || record?.label || record?.drug, record?.status, b.note]
-                .filter(Boolean)
-                .join(' · ')
+      endpoint ? xzPath + endpoint : base + path,
+      handle(
+        (req) => {
+          const input = endpoint ? fromWire(req.body || {}) : req.body
+          const b = { ...input, actor: req.careActor || '系统管理员' }
+          if (endpoint === 'patient/delete')
+            Object.assign(b, { id: input.patientId, release: true, action: 'remove' })
+          if (endpoint === 'patient/add')
+            check(!b.id && (!b.scanId || b.ticket), '请重新选择患者或扫码')
+          if (b.release && req.careAccess) {
+            const p = find(scoped(state.care, req).patients, b.id)
+            check(!p.primary || req.careAccess.includes(805), '无设备解绑权限')
+            check(
+              !state.care.plans.some((v) => v.patientId === p.id && v.end >= state.care.today) ||
+                req.careAccess.includes(803),
+              '无提醒方案管理权限'
             )
-        }
-        reconcile(c, state.care, b)
-        settle(c, b.actor)
-        c.revision++
-        const result = { ...respond(c, b.viewDate || c.today, req), savedId: id }
-        state.care = c
-        updateReceipts()
-        return result
-      })
+          }
+          checkTicket(req, b)
+          check(b.revision === state.care.revision, '数据已变化，请刷新后再操作')
+          if (req.carePreview && path === 'tasks/update')
+            check(b.date === state.care.today, '仅可保存今日调整')
+          allowWrite(state.care, req, path, b)
+          const c = structuredClone(state.care)
+          c.operator = b.actor
+          c.dept = req.careDept || 1
+          const id = fn(c, b)
+          if (b.patientId && path.endsWith('manage')) {
+            const group = path.split('/')[0]
+            const record = c[group]?.find((x) => x.id === (id || b.id))
+            const label = {
+              shortages: '缺药',
+              health: '指标',
+              conversations: '对话',
+              messages: '消息'
+            }[group]
+            if (label)
+              note(
+                c,
+                b.patientId,
+                b.actor,
+                [label, record?.title || record?.label || record?.drug, record?.status, b.note]
+                  .filter(Boolean)
+                  .join(' · ')
+              )
+          }
+          reconcile(c, state.care, b)
+          settle(c, b.actor)
+          c.revision++
+          const result = { ...respond(c, b.viewDate || c.today, req), savedId: id }
+          state.care = c
+          updateReceipts()
+          return result
+        },
+        endpoint ? 0 : 200
+      )
     )
   }
+  write('post', 'patients/intake/save', saveIntake, 'patient/add')
+  write('post', 'patients/manage', patientAction, 'patient/delete')
   app.post(
     base + 'plans/preview',
     handle((req) => {
@@ -1571,7 +1683,7 @@ export function registerCare(app, state) {
     handle((req) => {
       const { ids, patientId } = req.body || {}
       check(Array.isArray(ids) && ids.length, '请选择要导出的对话')
-      const rows = scoped(state.care, req).conversations.filter(
+      const rows = patientConversations(scoped(state.care, req)).filter(
         (r) => r.patientId === patientId && ids.includes(r.id)
       )
       check(rows.length === ids.length, '请检查导出范围')
@@ -1608,7 +1720,39 @@ export function registerCare(app, state) {
         '请选择可识别的图片'
       )
       const target = patientId ? activePatient(scoped(state.care, req), patientId) : undefined
-      return intakeExample(state.care, target)
+      const { kind, image, used = [] } = req.body
+      if (kind) {
+        check(
+          typeof image === 'string' &&
+            image.length < 2000000 &&
+            /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image),
+          '请上传可读取的图片'
+        )
+        check(
+          ['prescription', 'package', 'barcode'].includes(kind) && Array.isArray(used),
+          '请选择识别类型'
+        )
+      }
+      const result = intakeExample(state.care, target)
+      if (kind === 'package' || kind === 'barcode') {
+        const products = state.care.products
+        const first = kind === 'package' ? 2 : 3
+        const product = [...products.slice(first), ...products.slice(0, first)].find(
+          (p) => !used.includes(p.name)
+        )
+        check(product, '没有可追加的药品，请从药品库选择')
+        result.meds = [
+          {
+            ...product,
+            dose: '',
+            times: [state.care.routine[0]],
+            guide: '遵医嘱',
+            quantity: 1,
+            quantityUnit: '盒'
+          }
+        ]
+      }
+      return result
     })
   )
   write('post', 'patients/intake/save', saveIntake)
@@ -1633,4 +1777,5 @@ export function registerCare(app, state) {
   write('post', 'plans/save', (c, b) => changePlan(c, b, false))
   write('put', 'plans/update', (c, b) => changePlan(c, b, true))
   write('put', 'tasks/update', taskWrite)
+  write('put', 'tasks/daily', saveDaily)
 }

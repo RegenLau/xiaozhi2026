@@ -71,7 +71,7 @@ export function createCareState() {
       version: '2.3.1',
       online,
       battery: null,
-      bound: patientId ? shiftDay(today, -23 + i) : '',
+      bound: patientId ? shiftDay(today, -28 + i) : '',
       heartbeat: online ? '10:29' : '昨日 21:36'
     })
   })

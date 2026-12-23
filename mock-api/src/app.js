@@ -18,7 +18,7 @@ import {
   toTree
 } from './helpers.js'
 
-const asyncRoutePrefixes = ['/core', '/tool', '/app']
+const asyncRoutePrefixes = ['/core', '/tool', '/app', '/xiaozhiadmin/app']
 
 function requestData(req) {
   return { ...req.query, ...(req.body ?? {}) }

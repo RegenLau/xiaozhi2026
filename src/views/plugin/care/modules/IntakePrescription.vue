@@ -1,18 +1,35 @@
 <template>
   <div class="read-rx">
-    <div v-if="!preview" class="rx-start">
+    <div class="xz-split capture-nav">
+      <ElRadioGroup v-model="kind">
+        <ElRadioButton value="prescription">处方单</ElRadioButton>
+        <ElRadioButton value="package">药品包装</ElRadioButton>
+        <ElRadioButton value="barcode">药品条码</ElRadioButton>
+      </ElRadioGroup>
+      <ElButton type="primary" plain :icon="Search" @click="pickAt = meds.length"
+        >搜索药品库</ElButton
+      >
+    </div>
+    <div v-if="!preview || kind !== 'prescription'" class="rx-start">
       <div class="intake-capture" @dragover.prevent @drop.prevent="drop">
         <div class="sheet-wrapper" aria-hidden="true">
-          <div class="rx-sheet"><strong>℞</strong><span></span><span></span><span></span></div>
+          <div class="rx-sheet"
+            ><strong>{{ kind === 'prescription' ? '℞' : kind === 'package' ? '药' : '▥' }}</strong
+            ><span></span><span></span><span></span
+          ></div>
           <i></i>
         </div>
-        <h2>拍摄或上传处方单</h2>
-        <p>将处方放在高拍仪或摄像头下，保持文字清晰、四角完整。</p>
+        <h2>拍摄或上传{{ kind === 'prescription' ? '处方单' : subject }}</h2>
+        <p>{{
+          kind === 'prescription'
+            ? '将处方放在高拍仪或摄像头下，保持文字清晰、四角完整。'
+            : '每次识别一种药品，可连续添加，已有信息会保留。'
+        }}</p>
         <div class="xz-line">
           <ElButton type="primary" size="large" :icon="Camera" @click="camera = true"
-            >拍摄处方</ElButton
+            >拍摄{{ subject }}</ElButton
           >
-          <ElButton size="large" :icon="Upload" @click="upload">上传处方</ElButton>
+          <ElButton size="large" :icon="Upload" @click="upload">上传{{ subject }}</ElButton>
         </div>
         <small>也可拖拽 JPG、PNG 或 WebP 图片到这里，最大 5 MB</small>
       </div>
@@ -78,14 +95,28 @@
             ><ElInput v-model="details.prescriber" maxlength="50"
           /></ElFormItem>
         </ElForm>
-        <div class="xz-label">药品明细 · {{ preview.meds.length }} 种</div>
-        <div class="xz-record" v-for="(m, i) in preview.meds" :key="i"
-          ><b>{{ m.name }}</b> {{ m.spec }}
-          <small>{{ m.dose }} · 每日 {{ m.times.length }} 次 · {{ m.times.join('、') }}</small></div
-        >
-        <small>已带入患者资料和药品信息，后续步骤可修改。</small>
+        <small>已带入患者资料，可在下一步修改。补拍包装或条码可继续添加药品。</small>
       </div>
     </div>
+    <div v-if="meds.length" class="med-summary">
+      <div class="xz-split"
+        ><b>已添加药品 · {{ meds.length }} 种</b><small>剂量与时间可在用药方案中调整</small></div
+      >
+      <div class="xz-split xz-record" v-for="(m, i) in meds" :key="i">
+        <div
+          ><b>{{ m.name }}</b> {{ m.spec }}
+          <small>{{ [m.pack, m.maker].filter(Boolean).join(' · ') }}</small></div
+        >
+        <div class="xz-line">
+          <span class="xz-muted">{{
+            m.amount ? m.amount + ' ' + m.unit + ' · 每日 ' + m.slots.length + ' 次' : '待设置用法'
+          }}</span>
+          <ElButton link type="primary" @click="pickAt = i">更换</ElButton>
+          <ElButton link type="danger" @click="meds.splice(i, 1)">移除</ElButton>
+        </div>
+      </div>
+    </div>
+    <MedicationPicker v-if="pickAt !== undefined" @close="pickAt = undefined" @pick="pick" />
     <ElAlert v-if="error" class="mt-3" type="warning" :title="error" @close="error = ''" />
     <input
       ref="file"
@@ -94,16 +125,29 @@
       accept="image/png,image/jpeg,image/webp"
       @change="pickFile"
     />
-    <PrescriptionCamera v-if="camera" @close="camera = false" @upload="upload" @photo="photo" />
+    <PrescriptionCamera
+      v-if="camera"
+      :subject="subject"
+      @close="camera = false"
+      @upload="upload"
+      @photo="photo"
+    />
   </div>
 </template>
 <script setup lang="ts">
-  import { Camera, Upload } from '@element-plus/icons-vue'
-  import { recognizeIntake, type IntakeRecognition, type RxDetails } from '../api'
-  import { maskPhone } from '../model'
+  import { Camera, Upload, Search } from '@element-plus/icons-vue'
+  import { recognizeIntake, type IntakeRecognition, type RxDetails, type Product } from '../api'
+  import MedicationPicker from './MedicationPicker.vue'
+  import { ElMessage } from 'element-plus'
+  import { productEntry, prescriptionEntries, type Entry } from '../planning'
+  import { maskPhone, useCare, drugKey } from '../model'
   import { loadPrescriptionImage } from '../prescriptionImage'
   import PrescriptionCamera from './PrescriptionCamera.vue'
-  const props = defineProps<{ preview?: IntakeRecognition & { image?: string }; target: number }>()
+  const props = defineProps<{
+    preview?: IntakeRecognition & { image?: string }
+    target: number
+    routine: string[]
+  }>()
   const emit = defineEmits<{
     read: [value: IntakeRecognition & { image?: string; source: string }]
     clear: []
@@ -111,6 +155,24 @@
   const details = defineModel<RxDetails>('details', { required: true })
   const reading = defineModel<boolean>('reading', { required: true })
 
+  const { state } = useCare()
+  const meds = defineModel<Entry[]>('meds', { required: true })
+  const kind = ref<'prescription' | 'package' | 'barcode'>('prescription')
+  const subject = computed(
+    () => ({ prescription: '处方', package: '药品包装', barcode: '药品条码' })[kind.value]
+  )
+  const pickAt = ref<number>()
+  function pick(p: Product) {
+    if (pickAt.value === undefined) return
+    if (meds.value.some((m, i) => i !== pickAt.value && drugKey(m) === drugKey(p)))
+      return ElMessage.warning('该药品已添加')
+    if (pickAt.value >= 15) return ElMessage.warning('每份方案最多添加 15 种药品')
+    meds.value.splice(pickAt.value, 1, {
+      ...productEntry(p, props.routine),
+      startDate: state.value.today
+    })
+    pickAt.value = undefined
+  }
   const file = ref<HTMLInputElement>(),
     camera = ref(false),
     error = ref('')
@@ -142,19 +204,29 @@
     reading.value = true
     let objectUrl = ''
     try {
-      let image = typeof raw === 'string' ? raw : undefined
+      let image = typeof raw === 'string' ? raw : ''
       if (raw instanceof File) {
         objectUrl = URL.createObjectURL(raw)
         image = await loadPrescriptionImage(objectUrl)
       }
       const result = await recognizeIntake({
-        type: image ? 'image/jpeg' : undefined,
-        example: !image,
+        type: 'image/jpeg',
+        image,
+        kind: kind.value,
+        used: meds.value.map((m) => m.name),
         patientId: props.target || undefined
       })
-      emit('read', { ...result, image, source })
+      if (kind.value === 'prescription') emit('read', { ...result, image, source })
+      else {
+        if (meds.value.length >= 15) return ElMessage.warning('每份方案最多添加 15 种药品')
+        const [med] = prescriptionEntries(result.meds, state.value.today)
+        if (meds.value.some((m) => drugKey(m) === drugKey(med)))
+          return ElMessage.warning('该药品已添加')
+        meds.value.push(med)
+        ElMessage.success('已添加 ' + med.name)
+      }
     } catch {
-      error.value = '未能识别处方。请检查图片后重试，或跳过识别手动录入。'
+      error.value = '未能识别图片，请重试或从药品库选择。'
     } finally {
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       reading.value = false
@@ -162,6 +234,12 @@
   }
 </script>
 <style scoped>
+  .capture-nav {
+    margin-bottom: 16px;
+  }
+  .med-summary {
+    margin-top: 16px;
+  }
   .rx-start:not(.with-image) {
     display: flex;
     flex-direction: column;
@@ -188,7 +266,7 @@
   }
   .intake-capture {
     gap: 16px;
-    min-height: 374px;
+    min-height: 292px;
     border: 1px dashed color-mix(in srgb, var(--xz-blue) 36%, var(--xz-line));
     padding: 24px;
     text-align: center;
@@ -211,36 +289,6 @@
     margin-top: 6px;
     flex-wrap: wrap;
     justify-content: center;
-  }
-  .intake-options {
-    padding: 8px 0;
-  }
-  .demo-rx {
-    width: 100%;
-    padding: 15px 12px;
-    margin-top: 12px;
-    border-radius: 9px;
-    border: 1px solid var(--xz-line);
-    display: grid;
-    grid-template-columns: 34px 1fr auto;
-    gap: 11px;
-    align-items: center;
-    text-align: left;
-  }
-  .demo-rx:hover {
-    border-color: var(--xz-blue);
-    background: var(--xz-pale);
-  }
-  .demo-rx .el-icon:first-child {
-    width: 34px;
-    height: 36px;
-    background: var(--xz-pale);
-    color: var(--xz-blue);
-    font-size: 19px;
-    border-radius: 7px;
-  }
-  .demo-rx .el-icon:last-child {
-    color: var(--xz-soft);
   }
   .sheet-wrapper {
     position: relative;

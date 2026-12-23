@@ -1,6 +1,6 @@
 <template>
   <CareFrame title="对话记录" hide-title>
-    <PatientPane include-archived :order="order">
+    <PatientPane include-archived :order="order" @hidden="summary = false">
       <template #summary="{ patient }"
         ><span class="xz-muted">{{
           latest.get(patient.id)?.at.slice(5, 16) || '暂无互动'
@@ -56,6 +56,9 @@
             style="width: 185px"
           />
         </div>
+        <small v-if="history.length > 100" class="mt-3"
+          >当前展示最近 100 条，筛选和导出限于这些记录。</small
+        >
         <div ref="timeline" class="timeline">
           <article v-for="r in visible" :key="r.id">
             <span
@@ -122,10 +125,11 @@
   )
   const selected = computed(() => person(id.value))
   const speaker = computed(() => primary(id.value))
-  const all = computed(() => records.value.filter((r) => r.patientId === id.value))
+  const history = computed(() => records.value.filter((r) => r.patientId === id.value))
+  const all = computed(() => history.value.slice(0, 100))
   const pending = computed(() => all.value.filter((r) => r.status === '待跟进').length)
   const week = computed(() =>
-    all.value.filter(
+    history.value.filter(
       (r) =>
         r.at.slice(0, 10) >= dayShift(state.value.today, -6) &&
         r.at.slice(0, 10) <= state.value.today
@@ -162,6 +166,7 @@
       ))
     )
       return
+    if (p.id !== id.value || rowsToExport !== visible.value) return
     exporting.value = true
     try {
       const rows = await exportConversations(

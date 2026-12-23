@@ -80,7 +80,7 @@
           >
         </ElTableColumn>
         <ElTableColumn prop="pharmacist" label="管理药师" :min-width="columnWidth(94, 80, 74)" />
-        <ElTableColumn label="操作" fixed="right" :width="columnWidth(224, 202, 187)">
+        <ElTableColumn label="操作" fixed="right" :width="columnWidth(206, 174, 174)">
           <template #default="{ row }">
             <div class="row-actions">
               <ElButton link type="primary" @click="profile(row.id)">详情</ElButton>
@@ -97,6 +97,9 @@
                   ><ElDropdownMenu>
                     <template v-if="!row.archived">
                       <ElDropdownItem @click="editPatient(row.id)">编辑档案</ElDropdownItem>
+                      <ElDropdownItem v-if="can(803)" @click="startIntake(0, row.id)"
+                        >追加处方</ElDropdownItem
+                      >
                       <ElDropdownItem v-if="can(805)" @click="binding(row.id)">{{
                         row.primary ? '管理绑定设备' : '绑定设备'
                       }}</ElDropdownItem>
@@ -113,10 +116,10 @@
                       <ElDropdownItem @click="managePatient(row, 'restore')"
                         >恢复管理</ElDropdownItem
                       >
-                      <ElDropdownItem divided @click="managePatient(row, 'remove')"
-                        >删除档案</ElDropdownItem
-                      >
                     </template>
+                    <ElDropdownItem divided @click="managePatient(row, 'remove')"
+                      >删除档案</ElDropdownItem
+                    >
                   </ElDropdownMenu></template
                 >
               </ElDropdown>
@@ -161,11 +164,18 @@
     status: '',
     online: '',
     focus: '',
-    archive: String(route.query.archive || ''),
+    archive: String(route.query.archive || '管理中'),
     management: '',
     risk: String(route.query.risk || '')
   })
   if (restored) Object.assign(filters, restored.filters)
+  watch(
+    () => filters.management,
+    (value) => {
+      filters.archive = value === '已归档' ? '已归档' : '管理中'
+      if (value) Object.assign(filters, { risk: '', focus: '' })
+    }
+  )
   const deviceFilters = [
     { key: 'status', name: '设备绑定', choices: ['已绑定', '未绑定'] },
     { key: 'online', name: '在线状态', choices: ['在线', '离线'] }
@@ -178,11 +188,19 @@
       ] as const
   )
 
-  function setFilter(status = '', focus = '', risk = '', archive = '') {
-    Object.assign(filters, { status, focus, risk, archive, online: '', management: '' })
+  function setFilter(status = '', focus = '', risk = '', archive = '管理中') {
+    Object.assign(filters, {
+      status,
+      focus,
+      risk,
+      archive,
+      online: '',
+      management: archive === '已归档' ? '已归档' : ''
+    })
   }
   const summaries = computed(() => {
     const people = state.value.patients.filter((p) => matchesPatient(state.value, p, grid.keyword))
+    const active = people.filter((p) => !p.archived)
     const deviceSummaries = [
       {
         title: '已绑定设备',
@@ -192,23 +210,24 @@
       },
       {
         title: '未绑定设备',
-        count: people.filter((p) => !p.primary).length,
+        count: active.filter((p) => !p.primary).length,
         selected: filters.status === '未绑定',
         action: () => setFilter('未绑定')
       }
     ]
     return [
       {
-        title: '全部患者',
-        count: people.length,
-        selected: !Object.values(filters).some(Boolean),
+        title: '管理患者',
+        count: active.length,
+        selected:
+          filters.archive === '管理中' && !filters.status && !filters.focus && !filters.risk,
         action: () => setFilter()
       },
       {
         title: '重点关注',
-        count: people.filter((p) => p.focus).length,
+        count: people.filter((p) => !p.archived && p.focus).length,
         selected: !!filters.focus,
-        action: () => setFilter('', '1')
+        action: () => setFilter('', '1', '', '管理中')
       },
       ...(can(803)
         ? [

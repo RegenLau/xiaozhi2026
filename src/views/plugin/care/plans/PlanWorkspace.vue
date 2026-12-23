@@ -4,12 +4,27 @@
       ><ElRadioButton value="day">今日计划</ElRadioButton
       ><ElRadioButton value="plan">整体方案</ElRadioButton></ElRadioGroup
     >
-    <ScheduleDate v-if="mode === 'day'" />
+    <div class="xz-line day-actions" v-if="mode === 'day'">
+      <ScheduleDate :patient-id="patient.id" />
+      <ElButton v-if="changes.length" @click="reset">放弃修改</ElButton>
+      <ElButton
+        type="primary"
+        :loading="busy"
+        :disabled="!changes.length || state.date !== state.today"
+        @click="saveDay"
+      >
+        保存今日调整{{ changes.length ? '（' + changes.length + '）' : '' }}
+      </ElButton>
+    </div>
     <div class="xz-line" v-if="mode === 'plan'">
       <ElButton v-if="can(802)" :disabled="dirty" @click="ui.routineId = patient.id"
         >调整作息</ElButton
       >
-      <ElButton type="primary" :disabled="!dirty || !meds.length" :loading="busy" @click="submit"
+      <ElButton
+        type="primary"
+        :disabled="!dirty || (!current && !meds.length)"
+        :loading="busy"
+        @click="submit"
         >保存整体方案</ElButton
       >
     </div>
@@ -56,7 +71,9 @@
           type="primary"
           v-if="state.date === state.today && row.status === '待提醒'"
           @click="edit(row)"
-          >{{ row.changed ? '已调整 · 修改' : '调整本次' }}</ElButton
+          >{{
+            edits[row.id] ? '未保存 · 修改' : row.changed ? '已调整 · 修改' : '调整本次'
+          }}</ElButton
         >
         <span v-else class="xz-muted">{{
           row.status === '已服用' ? row.method : row.delivery === '设备离线' ? '音箱离线' : ''
@@ -74,10 +91,7 @@
   <template v-else>
     <div class="facts">
       <div
-        ><small>最早开始</small><b>{{ earliest || '—' }}</b></div
-      >
-      <div
-        ><small>药品种数</small><b>{{ meds.length }}</b></div
+        ><small>当前药品</small><b>{{ meds.length }}</b></div
       >
       <div
         ><small>每日提醒点</small><b>{{ points }}</b></div
@@ -85,29 +99,36 @@
       <div
         ><small>今日已提醒</small><b>{{ reminded }} 次</b></div
       >
+      <div
+        ><small>最近调整</small><b>{{ current?.updated?.slice(5, 16) || '—' }}</b></div
+      >
     </div>
     <div class="xz-split overall">
-      <div class="xz-line">
-        <span v-if="current" class="xz-muted"
-          >最近调整 · {{ current.updated?.slice(0, 16) || '—' }}</span
-        >
-        <template v-else-if="prescription">
+      <div class="xz-line flex-wrap">
+        <template v-if="prescription">
           <span>处方 {{ prescription.number }}</span>
           <PrescriptionLink :id="patient.id" :number="prescription.number" />
-          <ElButton v-if="!meds.length" type="primary" link @click="fillPrescription"
-            >从处方带入 {{ prescription.evidence?.original.length }} 种药品</ElButton
+          <ElButton v-if="available.length" type="primary" link @click="fillPrescription"
+            >从处方带入
+            {{ available.length }}
+            种药品</ElButton
           >
         </template>
         <span v-if="can(805) && !patient.primary" class="xz-warn"
           >未绑定音箱，保存后暂不发送提醒</span
         >
       </div>
-      <ElButton v-if="current" type="danger" link :disabled="dirty" @click="stop"
-        >停止提醒</ElButton
+      <ElButton
+        v-if="can(802)"
+        link
+        type="primary"
+        :disabled="dirty"
+        @click="startIntake(0, patient.id)"
+        >追加处方</ElButton
       >
     </div>
     <IntakePlan
-      :empty-text="!current && prescription ? '从上方处方带入药品，或手动添加' : undefined"
+      :empty-text="!current && available.length ? '从上方处方带入药品，或手动添加' : undefined"
       v-model:meds="meds"
       v-model:plan="period"
       :routine="patient.routine?.length ? patient.routine : current?.routine || state.routine"
@@ -136,38 +157,47 @@
     </div>
     <template #footer
       ><ElButton @click="editing = false">取消</ElButton
-      ><ElButton type="primary" :loading="busy" @click="apply">保存今日调整</ElButton></template
+      ><ElButton type="primary" :loading="busy" @click="apply">确定</ElButton></template
     >
   </ElDialog>
 </template>
 <script setup lang="ts">
   import { ElMessage } from 'element-plus'
   import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-  import { useCare, dayShift, confirmAction, reminderTone, reminderStatus } from '../model'
+  import { useCare, confirmAction, drugKey, reminderTone, reminderStatus } from '../model'
   import { entry, normalize, prescriptionEntries, type Entry } from '../planning'
   import type { Person, Task } from '../api'
   import ScheduleDate from '../modules/ScheduleDate.vue'
   import IntakePlan from '../modules/IntakePlan.vue'
   import PrescriptionLink from '../modules/PrescriptionLink.vue'
   const props = defineProps<{ patient: Person }>()
-  const { state, ui, can, tasksFor, schedules, primary, busy, save, refresh } = useCare()
+  const { state, ui, can, tasksFor, schedules, primary, busy, save, startIntake } = useCare()
   const speaker = computed(() => primary(props.patient.id))
   const route = useRoute(),
     router = useRouter()
-  const mode = computed(() => (route.query.mode === 'plan' ? 'plan' : 'day'))
+  const mode = computed(() =>
+    ['plan', 'overall'].includes(String(route.query.mode)) ? 'plan' : 'day'
+  )
   const current = computed(() => schedules(props.patient.id)[0])
   const prescription = computed(() =>
     state.value.prescriptions.find(
       (r) =>
         r.patientId === props.patient.id &&
         r.number === props.patient.rx &&
-        r.evidence?.original.length
+        (r.evidence?.items ?? r.evidence?.original)?.length
     )
   )
   const drug = ref('')
   const editing = ref(false)
   const draft = reactive({ id: '', drug: '', time: '', dose: '' })
-  const tasks = computed(() => tasksFor(props.patient.id))
+  type Adjustment = Pick<Task, 'id' | 'time' | 'dose'>
+  const edits = ref<Record<string, Adjustment>>({})
+  const changes = computed(() => Object.values(edits.value))
+  const tasks = computed(() =>
+    tasksFor(props.patient.id)
+      .map((t) => ({ ...t, ...edits.value[t.id] }))
+      .sort((a, b) => a.time.localeCompare(b.time))
+  )
   const drugs = computed(() => [...new Set(tasks.value.map((t) => t.drug))])
   const filtered = computed(() => tasks.value.filter((t) => !drug.value || drug.value === t.drug))
   const pending = computed(() => tasks.value.filter((t) => t.status === '待提醒'))
@@ -177,22 +207,32 @@
   )
   const period = ref({ title: '日常用药计划', start: '', end: '' })
   const meds = ref<Entry[]>([])
-  const earliest = computed(() => meds.value.map((m) => m.startDate || '').sort()[0])
   const points = computed(() => new Set(meds.value.flatMap((m) => m.slots.map((s) => s.time))).size)
+  const imported = ref('')
+  const available = computed(() => {
+    const rx = prescription.value
+    if (!rx?.evidence || (current.value && current.value.rx === rx.number)) return []
+    const items = rx.evidence.items ?? rx.evidence.original
+    return items.filter((m) => !meds.value.some((active) => drugKey(active) === drugKey(m)))
+  })
   const initial = ref('')
   const signature = computed(() => JSON.stringify([period.value, meds.value]))
-  const dirty = computed(() => initial.value !== signature.value)
+  const dirty = computed(() => changes.value.length > 0 || initial.value !== signature.value)
   function fillPrescription() {
-    const original = prescription.value?.evidence?.original
-    if (!original || current.value || meds.value.length) return
-    meds.value = prescriptionEntries(original, period.value.start)
+    if (!prescription.value || !available.value.length) return
+    if (meds.value.length + available.value.length > 15)
+      return ElMessage.warning('每份方案最多添加 15 种药品')
+    imported.value = prescription.value.number
+    meds.value.push(...prescriptionEntries(available.value, period.value.start))
   }
   function reset() {
+    edits.value = {}
+    imported.value = ''
     const v = current.value
     period.value = {
       title: v?.title || '日常用药计划',
       start: state.value.today,
-      end: v?.end || dayShift(state.value.today, 29)
+      end: ''
     }
     meds.value = v?.meds.map((m) => ({ ...entry(m), startDate: m.startDate || v.start })) || []
     initial.value = signature.value
@@ -225,56 +265,62 @@
     !busy.value &&
     (!dirty.value ||
       (await confirmAction(
-        '当前患者的整体方案尚未保存，离开将丢失修改。',
+        (changes.value.length ? '今日调整' : '当前患者的整体方案') + '尚未保存，离开将丢失修改。',
         '离开提醒方案',
         '放弃修改'
       )))
   onBeforeRouteLeave(guard)
   onBeforeRouteUpdate(async (to, from) => {
-    if (to.query.patientId === from.query.patientId && to.query.mode === from.query.mode)
+    if (
+      to.query.patientId === from.query.patientId &&
+      to.query.mode === from.query.mode &&
+      to.query.date === from.query.date
+    )
       return true
     if (!(await guard())) return false
     reset()
     return true
   })
-  watch(mode, async (m) => {
-    if (m === 'plan' && state.value.date !== state.value.today) await refresh(state.value.today)
-  })
   function edit(row: Task) {
     Object.assign(draft, { id: row.id, drug: row.drug, time: row.time, dose: row.dose })
     editing.value = true
   }
-  async function apply() {
-    if (!draft.dose || draft.time <= state.value.clock)
-      return ElMessage.warning('请填写剂量并选择晚于当前时间的提醒时点')
-    const result = await save(
-      'tasks/update',
-      {
-        action: 'adjust',
-        id: draft.id,
-        date: state.value.today,
-        patientId: props.patient.id,
-        time: draft.time,
-        dose: draft.dose
-      },
-      '今日调整已保存'
+  function apply() {
+    if (!draft.dose || !(parseFloat(draft.dose) > 0) || draft.time <= state.value.clock)
+      return ElMessage.warning('请填写有效剂量并选择晚于当前时间的提醒时点')
+    const { id, time, dose } = draft
+    const previous = tasksFor(props.patient.id).find((t) => t.id === id)
+    if (previous?.time === time && previous.dose === dose) delete edits.value[id]
+    else edits.value[id] = { id, time, dose }
+    editing.value = false
+  }
+  async function saveDay() {
+    if (!changes.value.length || state.value.date !== state.value.today) return
+    if (
+      await save(
+        'tasks/daily',
+        { patientId: props.patient.id, date: state.value.date, items: changes.value },
+        '今日调整已保存'
+      )
     )
-    if (result) editing.value = false
+      reset()
   }
   async function submit() {
+    if (current.value && !meds.value.length) return stop()
     if (
       meds.value.some(
         (m) =>
           !m.amount ||
           !m.unit ||
           !m.startDate ||
-          m.startDate > period.value.end ||
+          (m.quantity != null && !m.quantityUnit) ||
           m.slots.some((s) => !s.time || !s.guide)
       )
     )
       return ElMessage.warning('请检查各药品的剂量、日期和提醒时间')
     const body = {
       ...period.value,
+      ...(imported.value ? { rx: imported.value, evidence: prescription.value?.evidence } : {}),
       patientId: props.patient.id,
       meds: meds.value.map(normalize),
       dispatch: true
@@ -288,9 +334,9 @@
     if (
       !current.value ||
       !(await confirmAction(
-        '将停止' + props.patient.name + '后续所有用药提醒，已发生的记录会保留。',
-        '停止提醒',
-        '确认停止'
+        '已移除全部药品。保存后将停止' + props.patient.name + '的后续提醒，已执行记录保留。',
+        '保存空方案',
+        '确认保存'
       ))
     )
       return
@@ -305,6 +351,11 @@
   }
 </script>
 <style scoped>
+  .day-actions,
+  .overall {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
   .mode {
     margin-top: 18px;
     flex-wrap: wrap;

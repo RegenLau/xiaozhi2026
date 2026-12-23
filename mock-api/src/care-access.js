@@ -23,6 +23,7 @@ const sections = {
 const titles = {
   health: '慢病指标',
   patients: '患者档案',
+  patient: '患者档案',
   plans: '提醒方案',
   tasks: '今日计划',
   shortages: '缺药上报',
@@ -64,6 +65,9 @@ function audit(state, req, res, name) {
     respond: '响应',
     create: '创建',
     save: '新增',
+    add: '新增',
+    delete: '删除',
+    daily: '保存今日调整',
     update: '更新',
     manage: '处理',
     bind: '绑定变更',
@@ -79,7 +83,7 @@ function audit(state, req, res, name) {
     refreshMemory: '刷新设备记忆'
   }
   res.json = (body) => {
-    if (body.code === 200) {
+    if (body.code === 200 || (req.baseUrl === '/xiaozhiadmin/app' && body.code === 0)) {
       state.operationLogs.unshift({
         id: nextId(state.operationLogs),
         username: name,
@@ -312,6 +316,34 @@ export function setupPreview(app, state, routeMenuTree) {
         !(has(6) && path === '/menu/accessMenu')
       )
         return deny()
+    } else if (req.baseUrl === '/xiaozhiadmin/app') {
+      const required = {
+        '/patient/list': 802,
+        '/patient/info': 802,
+        '/patient/add': 802,
+        '/patient/delete': 802,
+        '/patient/medicine-records': 803,
+        '/patient/today-medicine-reminders': 803,
+        '/medicine/list': 803,
+        '/device/list': 805,
+        '/device/overview': 805,
+        '/device/get-device-bind-status': 805,
+        '/memory/list': 805,
+        '/converstation/list': 809
+      }
+      if (req.method !== 'POST' || !has(required[path])) return deny()
+      if (path === '/patient/list' && !has(805) && (req.body?.online || req.body?.status))
+        return deny()
+      if (path === '/device/get-device-bind-status' && !has(802)) return deny()
+      if (path === '/patient/add') {
+        const b = req.body || {}
+        if (
+          ((b.plan || b.evidence) && !has(803)) ||
+          ((b.device_id || b.primary || b.scan_id || b.devices?.length) && !has(805))
+        )
+          return deny()
+      }
+      if (!['/patient/add', '/patient/delete'].includes(path)) return next()
     } else if (req.baseUrl === '/app' && path.startsWith('/care/')) {
       const section = path.split('/')[2]
       const body = req.body || {}
@@ -328,7 +360,10 @@ export function setupPreview(app, state, routeMenuTree) {
         !['mini', 'forget', 'test', 'refreshMemory', 'refresh'].includes(body.action)
       )
         return deny()
-      if (section === 'devices' && !['index', 'manage', 'bind'].includes(path.split('/')[3]))
+      if (
+        section === 'devices' &&
+        !['index', 'manage', 'bind', 'bind-code'].includes(path.split('/')[3])
+      )
         return deny()
       if (path.includes('/import/') || (path === '/care/plans/manage' && body.action !== 'stop'))
         return deny()
@@ -344,6 +379,8 @@ export function setupPreview(app, state, routeMenuTree) {
           ((body.primary || body.deviceId || body.scanId) && !has(805)))
       )
         return deny()
+      if (path === '/care/devices/bind-code' && !has(802)) return deny()
+      if (path === '/care/devices/manage' && body.action === 'mini' && !has(802)) return deny()
       if (section === 'patients' && !has(805) && body.devices?.length) return deny()
       if (path === '/care/patients/index' && !has(805) && (req.query.online || req.query.status))
         return deny()
@@ -359,7 +396,9 @@ export function setupPreview(app, state, routeMenuTree) {
       if (path === '/care/patients/manage' && req.body?.action === 'shortage' && !has(807))
         return deny()
     } else return deny()
-    if (!['/care/plans/preview', '/care/patients/recognize'].includes(path))
+    if (
+      !['/care/plans/preview', '/care/devices/bind-code', '/care/patients/recognize'].includes(path)
+    )
       audit(state, req, res, user.username)
     next()
   }

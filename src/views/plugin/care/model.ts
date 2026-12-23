@@ -171,7 +171,7 @@ export function useCarePage() {
     const token = ++counter
     loading.value = true
     try {
-      const data = await overview(day ?? date.value)
+      const data = await overview(day ?? date.value, Number(route.query.profile) || undefined)
       if (token !== counter) return
       date.value = data.date
       snapshot.value = data
@@ -275,7 +275,10 @@ export function useCarePage() {
     if (trail.size > 60) trail.delete(trail.keys().next().value!)
     const url = router.resolve({
       path: route.path,
-      query: { ...route.query, ...(route.path === '/plans' ? { date: state.value.date } : {}) }
+      query: {
+        ...route.query,
+        ...(route.path === '/plans' || route.query.profile ? { date: state.value.date } : {})
+      }
     }).fullPath
     trail.set(key, {
       url,
@@ -346,29 +349,32 @@ export function useCarePage() {
   }
   async function managePatient(p: Person, action: 'archive' | 'restore' | 'remove') {
     const title = { archive: '归档患者', restore: '恢复管理', remove: '删除档案' }[action]
-    if (action === 'archive' && (p.primary || schedules(p.id).length)) {
-      ElMessage.warning(
-        '请先' +
-          [schedules(p.id).length ? '在整体方案中停止提醒' : '', p.primary ? '解绑音箱' : '']
-            .filter(Boolean)
-            .join('、')
-      )
-      return
-    }
+    const impact = [schedules(p.id).length ? '停止后续提醒' : '', p.primary ? '释放绑定音箱' : '']
+      .filter(Boolean)
+      .join('、')
     if (
       action !== 'restore' &&
       !(await confirmAction(
-        p.name +
+        '确定' +
+          (action === 'archive' ? '归档' : '删除') +
+          '「' +
+          p.name +
+          '」的档案？' +
+          (impact ? '同时' + impact + '。' : '') +
           (action === 'archive'
-            ? '将归档，仍可从已归档列表查看。'
-            : '的档案将被永久删除，只能删除没有业务记录的档案。'),
+            ? '历史记录保留，恢复管理后需重新设置设备和提醒。'
+            : '删除后将从患者列表移除，无法在页面恢复。'),
         title,
         title
       ))
     )
       return
     if (
-      (await save('patients/manage', { action, id: p.id }, title + '成功')) &&
+      (await save(
+        'patients/manage',
+        { action, id: p.id, release: action !== 'restore' },
+        title + '成功'
+      )) &&
       action === 'remove' &&
       route.query.profile
     )
@@ -412,6 +418,15 @@ export function useCarePage() {
     pause
   }
   provide(key, api)
+  const pagePath = route.path
+  watch(
+    () => [route.path, route.query.profile, route.query.date] as const,
+    ([path, profile, day], [prev, prior, previousDay]) => {
+      if (path !== pagePath || prev !== pagePath || (prior === profile && day === previousDay))
+        return
+      if (path === '/plans' || path === '/patients') void refresh(String(day || ''))
+    }
+  )
   onMounted(() => refresh())
   return api
 }

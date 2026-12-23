@@ -1,7 +1,7 @@
 <template>
   <ElDialog
     :model-value="true"
-    title="拍摄处方"
+    :title="'拍摄' + subject"
     width="min(780px, 94vw)"
     align-center
     append-to-body
@@ -26,7 +26,7 @@
           />
         </ElSelect>
         <span v-else>电脑摄像头或兼容的高拍仪</span>
-        <small>仅试拍虚构处方，请勿拍摄真实资料</small>
+        <small>请勿拍摄真实个人资料</small>
       </div>
       <div class="camera-view">
         <video
@@ -50,8 +50,8 @@
       </div>
       <small v-if="!error" class="mt-2">{{
         photo
-          ? '请确认处方完整、文字清晰，可重拍或使用照片。'
-          : '把处方完整放在取景框内，拍照或关闭窗口后将停止摄像头。'
+          ? '请确认画面完整、内容清晰，可重拍或使用照片。'
+          : '把拍摄对象放在取景框内，拍照或关闭窗口后将停止摄像头。'
       }}</small>
     </div>
     <template #footer>
@@ -70,6 +70,7 @@
 <script setup lang="ts">
   import { Camera, VideoCamera } from '@element-plus/icons-vue'
   import { prescriptionPhoto } from '../prescriptionImage'
+  withDefaults(defineProps<{ subject?: string }>(), { subject: '处方' })
   const emit = defineEmits<{ close: []; photo: [image: string]; upload: [] }>()
   const video = ref<HTMLVideoElement>()
   const ready = ref(false),

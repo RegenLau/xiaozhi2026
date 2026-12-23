@@ -29,8 +29,8 @@
       <section class="xz-box" v-if="can(803)">
         <div class="xz-split"
           ><h2
-            >今日提醒执行 <span class="xz-count">{{ state.tasks.length }}</span></h2
-          ><ElButton link type="primary" @click="go('plans')">查看全部 ›</ElButton></div
+            >今日提醒执行 <span class="xz-count">{{ today.length }}</span></h2
+          ><ElButton link type="primary" @click="go('plans')">按患者查看 ›</ElButton></div
         >
         <div class="progress">
           <span v-for="g in progress" :key="g.label" :class="['xz-dot', g.tone]"
@@ -59,10 +59,10 @@
           ><ElButton link type="primary" @click="go('devices')">管理设备 ›</ElButton></div
         >
         <div class="device-ratio xz-split"
-          ><span>已分配音箱在线率</span><strong>{{ percent(online, assigned) }}</strong></div
+          ><span>设备接入率</span><strong>{{ percent(online, total) }}</strong></div
         >
         <ElProgress
-          :percentage="assigned ? (online * 100) / assigned : 0"
+          :percentage="total ? (online * 100) / total : 0"
           :show-text="false"
           :stroke-width="8"
           color="var(--xz-green)"
@@ -106,7 +106,7 @@
       </section>
       <section class="xz-box" v-if="can(802) && can(803)">
         <div class="xz-split"
-          ><h2>异常患者</h2
+          ><h2>待关注患者</h2
           ><ElButton type="primary" link @click="go('patients', { risk: 1 })"
             >查看全部 ›</ElButton
           ></div
@@ -120,7 +120,7 @@
           <b>{{ p.name }}</b
           ><span class="xz-dot orange">{{ reason(p.id) }} ›</span>
         </button>
-        <ElEmpty v-if="!risk.length" description="暂无异常患者" :image-size="60" />
+        <ElEmpty v-if="!risk.length" description="暂无待关注患者" :image-size="60" />
       </section>
     </div>
     <ElEmpty v-if="!metrics.length && !can(809)" description="当前账号暂无业务模块权限" />
@@ -141,10 +141,11 @@
       tone: ['green', 'orange', 'gray'][i]
     }))
   )
-  const online = computed(() => devices.value[0].n)
+  const online = computed(() => state.value.deviceStats?.online ?? devices.value[0].n)
+  const total = computed(() => state.value.deviceStats?.total ?? state.value.devices.length)
   const assigned = computed(() => online.value + devices.value[1].n)
   const metrics = computed(() => {
-    const week = state.value.week
+    const week = active.value.flatMap((p) => p.week)
     return [
       {
         title: '管理患者',
@@ -157,7 +158,7 @@
       },
       {
         title: '在线设备',
-        unit: '/ ' + assigned.value + ' 台已分配',
+        unit: '/ ' + total.value + ' 台',
         value: online.value,
         tone: 'green',
         icon: Monitor,
@@ -187,7 +188,7 @@
       }
     ].filter((m) => m.view)
   })
-  const today = computed(() => state.value.tasks)
+  const today = computed(() => state.value.tasks.filter((t) => !person(t.patientId)?.archived))
   const progress = computed(() => {
     const done = today.value.filter((t) => t.status === '已服用').length
     const upcoming = today.value.filter((t) => t.status === '待提醒').length

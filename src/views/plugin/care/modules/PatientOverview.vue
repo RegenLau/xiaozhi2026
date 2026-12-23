@@ -4,18 +4,27 @@
       <div class="xz-split">
         <h2 v-if="planOnly">当前用药</h2>
         <ElRadioGroup v-else v-model="view" size="default"
-          ><ElRadioButton value="day">今日计划</ElRadioButton
+          ><ElRadioButton value="day">{{
+            state.date === state.today ? '今日计划' : '当日计划'
+          }}</ElRadioButton
           ><ElRadioButton value="plan">全部用药</ElRadioButton></ElRadioGroup
         >
         <ElButton
           v-if="!p.archived"
           type="primary"
           link
-          @click="go('plans', { patientId: p.id, mode: view })"
+          @click="
+            go('plans', {
+              patientId: p.id,
+              mode: view,
+              ...(view === 'day' ? { date: state.date } : {})
+            })
+          "
           >{{ view === 'day' ? '按日查看' : plan ? '编辑方案' : '设置方案' }} ›</ElButton
         >
       </div>
       <template v-if="view === 'day'">
+        <ScheduleDate class="mt-3" :patient-id="p.id" />
         <div v-for="t in rows" :key="t.id" class="xz-record dose">
           <strong>{{ t.time }}</strong
           ><div
@@ -24,7 +33,7 @@
           >
           <span :class="['xz-dot', reminderTone(t)]">{{ reminderStatus(t) }}</span>
         </div>
-        <ElEmpty v-if="!rows.length" description="今日暂无提醒" :image-size="76" />
+        <ElEmpty v-if="!rows.length" description="当天暂无提醒" :image-size="76" />
       </template>
       <template v-else>
         <div v-for="m in plan?.meds" :key="m.name + m.spec" class="xz-split xz-record">
@@ -40,7 +49,7 @@
                 .filter(Boolean)
                 .join(' · ')
             }}</small>
-            <small>{{ m.startDate || plan?.start }} 至 {{ plan?.end }}</small></div
+            <small>{{ m.startDate || plan?.start }} 起执行</small></div
           >
           <div class="times"
             ><span v-for="s in m.slots" :key="s.time">{{ s.time }} {{ s.guide }}</span></div
@@ -73,6 +82,7 @@
 <script setup lang="ts">
   import { useCare, reminderTone, reminderStatus } from '../model'
   import type { Person } from '../api'
+  import ScheduleDate from './ScheduleDate.vue'
   import DayTrend from './DayTrend.vue'
   const props = defineProps<{ p: Person; planOnly?: boolean }>()
   const { state, can, tasksFor, schedules, go } = useCare()

@@ -16,7 +16,7 @@
         :prefix-icon="Search"
         autofocus
       />
-      <div class="med-scroll">
+      <div class="med-scroll" v-loading="loading">
         <button
           v-for="p in results"
           :key="p.name + p.spec"
@@ -33,29 +33,12 @@
           >
           <span class="xz-tag blue">选择</span>
         </button>
-        <ElEmpty v-if="!results.length" :image-size="67" description="没有匹配的药品" />
+        <ElEmpty
+          v-if="!loading && !results.length"
+          :image-size="67"
+          :description="failed ? '药品库读取失败，请重新搜索' : '没有匹配的药品'"
+        />
       </div>
-      <ElDivider />
-      <div class="xz-line"
-        ><ElInput v-model="manual" maxlength="50" placeholder="其他药品名称" /><ElInput
-          v-model="spec"
-          placeholder="规格"
-          maxlength="40"
-        /><ElButton
-          :disabled="!manual.trim() || !spec.trim()"
-          @click="
-            $emit('pick', {
-              name: manual.trim(),
-              spec: spec.trim(),
-              maker: '',
-              unit: '片',
-              pack: '',
-              color: ''
-            })
-          "
-          >手动添加</ElButton
-        ></div
-      >
       <small>包装图仅供参考，请确认药品名称和规格。</small>
     </div>
   </ElDialog>
@@ -64,18 +47,37 @@
   import { displayLabel } from '../services'
   import { Search } from '@element-plus/icons-vue'
   import type { Product } from '../api'
-  import { useCare } from '../model'
+  import { searchProducts } from '../api/xiaozhi'
   defineEmits<{ close: []; pick: [p: Product] }>()
-  const { state } = useCare()
-  const query = ref(''),
-    manual = ref(''),
-    spec = ref('')
-  const results = computed(() =>
-    state.value.products.filter((p) =>
-      [p.name, displayLabel(p.maker), p.spec, p.pack]
-        .join('')
-        .toLowerCase()
-        .includes(query.value.trim().toLowerCase())
-    )
+  const query = ref('')
+  const loading = ref(false),
+    failed = ref(false)
+  const results = ref<Product[]>([])
+  watch(
+    query,
+    (value, _, cleanup) => {
+      let active = true
+      loading.value = true
+      results.value = []
+      failed.value = false
+      const timer = setTimeout(
+        async () => {
+          try {
+            const rows = await searchProducts(value.trim())
+            if (active) results.value = rows
+          } catch {
+            if (active) failed.value = true
+          } finally {
+            if (active) loading.value = false
+          }
+        },
+        value ? 180 : 0
+      )
+      cleanup(() => {
+        active = false
+        clearTimeout(timer)
+      })
+    },
+    { immediate: true }
   )
 </script>

@@ -47,27 +47,6 @@ const baseMenus = [
   [80, 0, '工具', 'Tool', 1, '/tool', '', 'ri:tools-line'],
   [81, 80, '代码生成', 'Code', 2, 'code', '/tool/code', 'ri:code-s-slash-line'],
   [82, 80, '定时任务', 'Crontab', 2, 'crontab', '/tool/crontab', 'ri:time-line'],
-  [
-    88,
-    0,
-    '插件市场',
-    'Plugin',
-    2,
-    '/plugin',
-    '/plugin/saipackage/install/index',
-    'ri:apps-2-ai-line'
-  ],
-  [
-    19,
-    0,
-    '官方文档',
-    'Document',
-    4,
-    '',
-    '',
-    'ri:file-copy-2-fill',
-    { link_url: 'https://saithink.top' }
-  ],
   [75, 0, '附加权限', 'Permission', 1, 'permission', '', 'ri:apps-2-ai-line', { is_hidden: 1 }]
 ]
 

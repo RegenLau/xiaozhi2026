@@ -90,7 +90,7 @@ describe('SaiAdmin 6.x Mock API', () => {
     assert.equal(plugin.body.code, 401)
   })
 
-  test('returns the full official dynamic menu and startup data', async () => {
+  test('returns the configured dynamic menu and startup data without the store or docs', async () => {
     const menu = await request('/core/system/menu', authenticated())
     const user = await request('/core/system/user', authenticated())
     const dictionaries = await request('/core/system/dictAll', authenticated())
@@ -112,11 +112,14 @@ describe('SaiAdmin 6.x Mock API', () => {
       '/safeguard/server',
       '/safeguard/cache',
       '/tool/code',
-      '/tool/crontab',
-      '/plugin/saipackage/install/index'
+      '/tool/crontab'
     ]) {
       assert.match(serialized, new RegExp(component.replaceAll('/', '\\/')))
     }
+    assert.doesNotMatch(
+      serialized,
+      /插件市场|官方文档|\/plugin\/saipackage|https:\/\/saithink\.top/
+    )
     assert.equal(user.body.data.username, 'admin')
     assert.deepEqual(user.body.data.buttons, ['*'])
     assert.equal(dictionaries.body.data.menu_type.length, 4)
