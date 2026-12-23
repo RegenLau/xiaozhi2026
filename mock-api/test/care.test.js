@@ -988,6 +988,71 @@ test('设备小程序绑定独立于患者归属，换绑清理旧设备记忆�
   assert.notEqual(byId(upgraded).version, speaker.version)
   await req('devices/manage', { id: speaker.id, action: 'upgrade' }, 'PUT', 422)
 })
+test('在线音箱自动回执，列表、计划和待提醒任务同步更新，旧回执不影响已停用计划', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_PHARMACIST')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const failed = c.plans.find((p) => p.sync === '同步失败')
+  const { id, patientId } = failed
+  const status = (s) => s.plans.find((p) => p.id === id)?.sync
+  const sent = await req('plans/manage', { action: 'sync', step: true, id, patientId })
+  assert.equal(status(sent), '下发中')
+  t.mock.timers.tick(1000)
+  assert.equal(status(await req('overview')), '等待回执')
+  t.mock.timers.tick(1000)
+  const ack = await req('overview')
+  assert.equal(status(ack), '已同步')
+  assert.equal(ack.revision, sent.revision)
+  assert.equal((await req('plans/index?sync=同步失败')).total, 0)
+  assert.ok(ack.tasks.some((s) => s.planId === id && s.delivery === '待发送'))
+  assert.deepEqual(
+    ack.tasks.filter((s) => s.status !== '待提醒'),
+    c.tasks.filter((s) => s.status !== '待提醒')
+  )
+  const online = c.plans.find((p) => p.sync === '已同步')
+  const adjusted = await req('plans/update', { ...online, start: c.today, dispatch: true })
+  const next = adjusted.plans.find((p) => p.patientId === online.patientId && p.start === c.today)
+  assert.equal(next.sync, '下发中')
+  await req('plans/manage', { action: 'stop', id: next.id, patientId: next.patientId })
+  t.mock.timers.tick(3000)
+  const stopped = await req('overview')
+  assert.ok(!stopped.plans.some((p) => p.id === next.id))
+  assert.ok(
+    !stopped.timeline.some(
+      (e) =>
+        e.patientId === next.patientId && e.actor === '小智音箱' && e.text.includes('设备已回执')
+    )
+  )
+})
+test('计划预览不下发，音箱离线期间保持待同步，恢复后只接收当前计划的回执', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const plan = c.plans.find((p) => p.sync === '待同步')
+  const speaker = c.devices.find((d) => d.patientId === plan.patientId)
+  const change = { ...plan, start: c.today, dispatch: true }
+  await req('plans/preview', change, 'POST')
+  t.mock.timers.tick(3000)
+  assert.deepEqual((await req('overview')).plans, c.plans)
+  const saved = await req('plans/update', change)
+  const replacement = saved.plans.find((p) => p.patientId === plan.patientId && p.start === c.today)
+  const status = (data) => data.plans.find((p) => p.id === replacement.id)?.sync
+  t.mock.timers.tick(3000)
+  assert.equal(status(await req('overview')), '待同步')
+  assert.equal(status(await req('devices/update', { ...speaker, online: true })), '下发中')
+  t.mock.timers.tick(1000)
+  assert.equal(status(await req('overview')), '等待回执')
+  await req('devices/update', { ...speaker, online: false })
+  t.mock.timers.tick(2000)
+  assert.equal(status(await req('overview')), '待同步')
+  await req('devices/update', { ...speaker, online: true })
+  t.mock.timers.tick(1000)
+  const result = await req('overview')
+  assert.equal(status(result), '已同步')
+  assert.equal(
+    result.timeline.filter((e) => e.patientId === plan.patientId && e.text.includes('设备已回执'))
+      .length,
+    1
+  )
+})
 test('计划同步异常、主设备离线和缺药分别处理，工作台与列表口径一致', async (t) => {
   const { req, c } = await startCareServer(t)
   const failed = await req('plans/index?sync=同步失败')

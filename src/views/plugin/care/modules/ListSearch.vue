@@ -1,7 +1,7 @@
 <template>
   <div class="xz-list-search">
     <ElForm class="xz-box search-form" @submit.prevent="emit('search')">
-      <ElFormItem :label="label || '关键词'">
+      <ElFormItem v-if="hint" :label="label || '关键词'">
         <ElInput
           v-model="keyword"
           :prefix-icon="Search"
@@ -23,7 +23,7 @@
           }}{{ moreCount ? ' (' + moreCount + ')' : '' }}</ElButton
         >
         <ElButton :icon="RefreshLeft" @click="reset">重置</ElButton>
-        <ElButton type="primary" :icon="Search" native-type="submit">查询</ElButton>
+        <ElButton v-if="hint" type="primary" :icon="Search" native-type="submit">查询</ElButton>
       </div>
       <div v-if="expanded && $slots.more" class="search-more"><slot name="more" /></div>
       <div v-if="$slots.context" class="search-context"><slot name="context" /></div>

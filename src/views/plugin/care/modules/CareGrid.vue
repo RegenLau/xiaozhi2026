@@ -113,7 +113,7 @@
     unit: string
   }>()
   const emit = defineEmits<{ reset: []; keyword: [value: string] }>()
-  const { state, refresh, grid, restored } = useCare()
+  const { state, refresh, grid, restored, pendingSync } = useCare()
   // 自定义内容使用页面已有的完整数据，无需再取分页列表。
   const paginated = computed(() => props.contentTotal === undefined)
   const form = reactive({ keyword: grid.keyword })
@@ -185,14 +185,11 @@
       if (paginated.value) getData()
     }
   )
-  watch(
-    () => state.value.revision,
-    async () => {
-      if (!paginated.value) return
-      await fetchData()
-      if (!data.value.length && pagination.current > 1) await getData()
-    }
-  )
+  watch([() => state.value.revision, pendingSync], async () => {
+    if (!paginated.value) return
+    await fetchData()
+    if (!data.value.length && pagination.current > 1) await getData()
+  })
 </script>
 <style scoped lang="scss">
   .xz-list {

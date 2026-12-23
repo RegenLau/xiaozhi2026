@@ -1,54 +1,33 @@
 <template>
   <div v-if="mode === 'rx'">
-    <div class="xz-split"
-      ><h2>处方记录 · {{ rows.length }}</h2
-      ><div v-if="!p.archived" class="xz-line"
-        ><ElButton @click="open = true">登记处方</ElButton
-        ><ElButton v-if="can(803)" type="primary" @click="startIntake(0, p.id)"
+    <div class="xz-split rx-head">
+      <button
+        v-if="rows.length"
+        type="button"
+        class="xz-line"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        <ElIcon><ArrowDown v-if="expanded" /><ArrowRight v-else /></ElIcon>
+        处方记录 <span class="xz-muted">{{ rows.length }}</span>
+      </button>
+      <span v-else class="xz-muted">{{ p.archived ? '尚未登记处方' : '处方记录' }}</span>
+      <div v-if="!p.archived" class="xz-line">
+        <ElButton link type="primary" @click="open = true">登记处方</ElButton>
+        <ElButton v-if="can(803) && hasPlan" link type="primary" @click="startIntake(0, p.id)"
           >识别处方</ElButton
-        ></div
-      ></div
-    >
-    <div v-for="r in rows" :key="r.number" class="xz-record">
-      <b>{{ r.number }}</b> <span v-if="r.number === p.rx" class="xz-tag blue">当前处方</span>
-      <small>{{ displayLabel(r.source) }} · {{ r.actor }} · {{ r.at }}</small
-      ><p>{{ r.memo }}</p>
-      <details v-if="r.evidence && can(803)">
-        <summary>查看处方与原识别结果</summary>
-        <div v-if="r.evidence.details">
-          <p
-            >{{ r.evidence.details.facility }} · {{ r.evidence.details.department }} ·
-            {{ r.evidence.details.prescriber }} · {{ r.evidence.details.issued }}</p
-          >
-          <p v-if="r.evidence.details.diagnosis">{{ r.evidence.details.diagnosis }}</p>
-        </div>
-        <ElImage
-          v-if="r.evidence.image"
-          fit="contain"
-          style="width: 100%; height: 240px"
-          :src="r.evidence.image"
-          :preview-src-list="[r.evidence.image]"
-          preview-teleported
-          alt="处方照片"
-        />
-        <p v-for="m in r.evidence.original" :key="m.name">{{ line(m) }}</p>
-      </details>
-      <div v-for="v in associated(r.number)" :key="v.id" class="xz-callout mt-2">
-        <b>第 {{ v.version }} 版 · {{ v.title }}</b> {{ v.start }} 至 {{ v.effectiveEnd || v.end }}
-        <p v-for="m in v.meds" :key="m.name">{{ line(m) }}</p>
-        <details v-if="v.evidence && !r.evidence && can(803)"
-          ><summary>原识别结果与处方</summary>
-          <img
-            v-if="v.evidence.image"
-            :src="v.evidence.image"
-            style="max-width: 100%; max-height: 300px"
-            alt="处方缩略图"
-          />
-          <p v-for="m in v.evidence.original" :key="m.name">{{ line(m) }}</p></details
         >
       </div>
     </div>
-    <ElEmpty v-if="!rows.length" description="尚未登记处方" :image-size="68" />
+    <template v-if="expanded">
+      <div v-for="r in rows" :key="r.number" class="xz-split xz-record">
+        <div>
+          <b>{{ r.number }}</b> <span v-if="r.number === p.rx" class="xz-tag blue">当前处方</span>
+          <small>{{ displayLabel(r.source) }} · {{ r.actor }} · {{ r.at }}</small>
+        </div>
+        <PrescriptionLink :id="p.id" :number="r.number" />
+      </div>
+    </template>
     <ElDialog title="登记处方" width="500px" v-model="open" append-to-body>
       <ElForm label-position="top"
         ><ElFormItem label="处方编号" required
@@ -83,9 +62,11 @@
 <script setup lang="ts">
   import { displayLabel } from '../services'
   import { useCare } from '../model'
-  import type { Person, Medicine } from '../api'
+  import type { Person } from '../api'
+  import PrescriptionLink from './PrescriptionLink.vue'
+  import { ArrowDown, ArrowRight } from '@element-plus/icons-vue'
   const props = defineProps<{ p: Person; mode: 'rx' | 'history' }>()
-  const { state, save, busy, can, startIntake } = useCare()
+  const { state, save, busy, can, schedules, startIntake } = useCare()
   const open = ref(false),
     number = ref(''),
     memo = ref(''),
@@ -96,14 +77,10 @@
       .filter((v) => v.patientId === props.p.id)
       .sort((a, b) => b.at.localeCompare(a.at))
   )
-  function associated(n: string) {
-    const a = [...state.value.versions, ...state.value.plans].filter(
-      (v) => v.patientId === props.p.id && v.rx === n
-    )
-    return a.filter((v, i) => a.findIndex((x) => x.id === v.id) === i)
-  }
-  const line = (m: Medicine) =>
-    [m.name, m.spec, m.dose, m.times.join('、')].filter(Boolean).join(' · ')
+  const expanded = ref(false)
+  const hasPlan = computed(
+    () => schedules(props.p.id).length || state.value.drafts.some((d) => d.patientId === props.p.id)
+  )
   async function add() {
     if (
       await save(
@@ -118,9 +95,22 @@
         '处方已登记'
       )
     ) {
+      expanded.value = true
       open.value = false
       number.value = ''
       memo.value = ''
     }
   }
 </script>
+<style scoped>
+  .rx-head > button {
+    color: var(--xz-ink);
+    font-size: 15px;
+    font-weight: 600;
+    gap: 7px;
+    min-height: 34px;
+  }
+  .rx-head > button:hover {
+    color: var(--xz-blue);
+  }
+</style>

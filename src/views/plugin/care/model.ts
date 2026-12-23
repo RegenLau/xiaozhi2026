@@ -7,6 +7,7 @@ import {
   type CareState,
   type Task,
   type Device,
+  type Medicine,
   type Person,
   type Plan
 } from './api'
@@ -79,6 +80,16 @@ function scrollContainer() {
 }
 export const drugKey = (m: Pick<import('./api').Medicine, 'name' | 'spec' | 'maker' | 'pack'>) =>
   [m.name, m.spec || '', m.maker || '', m.pack || ''].join('|')
+export function lowStock(state: CareState, plan: Plan, med: Medicine) {
+  return (
+    plan.start <= state.today &&
+    plan.end >= state.today &&
+    med.remaining != null &&
+    med.unit === med.stockUnit &&
+    med.remaining <= parseFloat(med.dose) * med.times.length * 3 &&
+    !state.shortages.some((r) => r.planId === plan.id && r.key === drugKey(med))
+  )
+}
 export function useCarePage() {
   const route = useRoute()
   const router = useRouter()
@@ -149,7 +160,7 @@ export function useCarePage() {
     taskId: '',
     taskType: '',
     plan: false,
-    single: -2,
+    single: undefined as number | undefined,
     planId: 0,
     draftId: 0,
     routineId: 0,
@@ -188,6 +199,34 @@ export function useCarePage() {
       busy.value = false
     }
   }
+  // 只在等待设备反馈时静默读取，不覆盖正在保存、切换日期或其他人已修改的档案。
+  const pendingSync = computed(() =>
+    snapshot.value?.plans
+      .filter((p) => p.end >= state.value.today && (p.sync === '下发中' || p.sync === '等待回执'))
+      .map((p) => p.id + '/' + p.sync)
+      .join(',')
+  )
+  watch([pendingSync, busy, loading], ([pending, writing, reading], _, cleanup) => {
+    if (!pending || writing || reading) return
+    let stopped = false
+    let attempts = 0
+    let timer = window.setTimeout(checkStatus, 1100)
+    cleanup(() => {
+      stopped = true
+      clearTimeout(timer)
+    })
+    async function checkStatus() {
+      const current = snapshot.value
+      try {
+        const result = await overview(current?.date)
+        if (stopped || current !== snapshot.value || current?.revision !== result.revision) return
+        snapshot.value = result
+      } catch {
+        // 请求错误由 HTTP 层提示，保留最近一次返回的状态。
+      }
+      if (!stopped && ++attempts < 5) timer = window.setTimeout(checkStatus, 1100)
+    }
+  })
   const person = (id: number) => state.value.patients.find((p) => p.id === id)
   const device = (id: number) => state.value.devices.find((d) => d.id === id)
   const linked = (id: number) => state.value.devices.filter((d) => d.patientId === id)
@@ -219,8 +258,8 @@ export function useCarePage() {
   function showTask(t: Task, taskType = 'detail') {
     Object.assign(ui, { taskId: t.id, taskType })
   }
-  function planFor(id = 0, plan?: Plan, draftId = 0) {
-    Object.assign(ui, { single: -2, plan: true, draftId, planId: plan?.id || 0, planPatient: id })
+  function planFor(id = 0, plan?: Plan, draftId = 0, single?: number) {
+    Object.assign(ui, { single, plan: true, draftId, planId: plan?.id || 0, planPatient: id })
   }
   function patientPlan(id: number) {
     const plan = schedules(id)[0]
@@ -320,6 +359,7 @@ export function useCarePage() {
     state,
     ui,
     loading,
+    pendingSync,
     busy,
     error,
     refresh,

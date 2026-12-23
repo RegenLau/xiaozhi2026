@@ -36,9 +36,12 @@
         <div class="xz-line profile-actions">
           <template v-if="!p.archived">
             <ElButton @click="editPatient(id)">编辑档案</ElButton>
-            <ElButton v-if="can(803)" type="primary" @click="patientPlan(id).open()">{{
-              patientPlan(id).label
-            }}</ElButton>
+            <ElButton
+              v-if="can(803) && (tab !== '用药计划' || schedules(id).length)"
+              type="primary"
+              @click="patientPlan(id).open()"
+              >{{ patientPlan(id).label }}</ElButton
+            >
           </template>
           <ElButton v-else type="primary" @click="manage('restore')">恢复管理</ElButton>
           <ElDropdown trigger="click">
@@ -124,8 +127,8 @@
           <PatientOverview :p="p" :tasks="todayTasks" @open="tab = $event" />
         </ElTabPane>
         <ElTabPane v-if="can(803)" label="用药计划" name="用药计划" lazy>
-          <PlanShelf v-if="!p.archived" :id="id" embedded />
-          <div class="prescriptions"><PatientRecords :p="p" mode="rx" /></div>
+          <PlanShelf v-if="!p.archived" :key="id" :id="id" profile />
+          <div class="prescriptions"><PatientRecords :key="id" :p="p" mode="rx" /></div>
         </ElTabPane>
         <ElTabPane v-if="can(804)" label="服药记录" name="服药记录">
           <div class="xz-split"
@@ -283,6 +286,7 @@
     showDevice,
     editPatient,
     patientPlan,
+    schedules,
     tasksFor,
     go,
     save,
@@ -469,9 +473,12 @@
     color: var(--xz-blue);
   }
   .prescriptions {
+    padding-top: 6px;
+  }
+  .plan-shelf:has(.history, .drafts, .compact) + .prescriptions {
     border-top: 1px solid var(--xz-line);
-    margin-top: 24px;
-    padding-top: 22px;
+    margin-top: 8px;
+    padding-top: 12px;
   }
   .medical-history.xz-facts {
     grid-template-columns: 70px 1fr;

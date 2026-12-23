@@ -11,7 +11,7 @@
       ><b>{{ person(id)?.name }}</b
       ><RoutineFields v-model="routine" class="mt-4" />
       <p class="xz-hint"
-        >将更新档案和当前及后续计划中关联作息的提醒，固定时间和已执行记录不变。变更的计划需要在「长期方案与草稿」中查看下发回执。</p
+        >将更新档案和当前及后续计划中关联作息的提醒，固定时间和已执行记录不变。可在用药计划中查看音箱同步状态。</p
       >
       <div v-for="p in schedules(id)" :key="p.id" class="xz-record"
         ><b>{{ p.title }} · 第 {{ p.version }} 版</b>

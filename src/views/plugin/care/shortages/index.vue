@@ -71,26 +71,16 @@
 </template>
 <script setup lang="ts">
   import { Plus } from '@element-plus/icons-vue'
-  import { drugKey, useCarePage } from '../model'
+  import { drugKey, lowStock, useCarePage } from '../model'
   import CareFrame from '../modules/CareFrame.vue'
   import ServiceList from '../modules/ServiceList.vue'
   import { stockSources, statusStats } from '../services'
   defineOptions({ name: 'CareShortages' })
   const { can, state, person, openService } = useCarePage()
   const low = computed(() =>
-    state.value.plans
-      .filter((v) => v.start <= state.value.today && v.end >= state.value.today)
-      .flatMap((v) =>
-        v.meds
-          .filter(
-            (m) =>
-              m.remaining != null &&
-              m.unit === m.stockUnit &&
-              m.remaining <= parseFloat(m.dose) * m.times.length * 3 &&
-              !state.value.shortages.some((r) => r.planId === v.id && r.key === drugKey(m))
-          )
-          .map((m) => ({ v, m }))
-      )
+    state.value.plans.flatMap((v) =>
+      v.meds.filter((m) => lowStock(state.value, v, m)).map((m) => ({ v, m }))
+    )
   )
   const statuses = ['未完成', '待处理', '处理中', '已处理']
   const options = [

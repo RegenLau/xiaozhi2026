@@ -4,7 +4,7 @@
     size="min(1120px,96vw)"
     class="xz-drawer rx-drawer"
     :title="
-      draft ? '继续编辑草稿' : active ? '调整长期方案' : future ? '新建后续计划' : '创建用药计划'
+      draft ? '继续编辑草稿' : active ? '调整用药计划' : future ? '新建后续计划' : '创建用药计划'
     "
     :close-on-click-modal="false"
     :before-close="exitEditor"
@@ -49,7 +49,7 @@
                   >
                   <div
                     ><ElButton type="primary" link @click="inspect = p">查看方案</ElButton
-                    ><ElButton type="primary" plain @click="begin(p)">调整方案</ElButton></div
+                    ><ElButton type="primary" plain @click="begin(p)">调整计划</ElButton></div
                   ></div
                 >
                 <ElButton type="primary" class="mt-3" @click="begin()">新建后续计划</ElButton>
@@ -97,7 +97,8 @@
           </template>
           <template v-else-if="step === 1">
             <div class="xz-split">
-              <b class="xz-big">用药明细</b
+              <div
+                ><b class="xz-big">用药明细</b> <small>{{ start }} 至 {{ end }}</small></div
               ><div class="xz-line">
                 <ElButton @click="openScan">处方识别</ElButton>
                 <ElButton type="primary" :icon="Plus" @click="showPicker(-1)"
@@ -127,7 +128,7 @@
           </template>
           <template v-else>
             <h3 class="xz-big">{{ title }}</h3>
-            <p>{{ start }} 至 {{ end }} · {{ estimate }} 条预计任务</p>
+            <p>{{ start }} 至 {{ end }} · {{ meds.length }} 种药</p>
             <div class="xz-callout mt-4">
               <b>{{
                 primaryId
@@ -138,12 +139,12 @@
                 !primaryId
                   ? '保存后任务留在后台，绑定音箱后才能下发。'
                   : device(primaryId)?.online
-                    ? '保存后下发，可在计划中检查回执。'
+                    ? '保存后自动同步到音箱。'
                     : '音箱离线，保存为待同步。'
               }}</p>
               <ElCheckbox v-if="!primaryId" v-model="bindNext">保存后继续绑定设备</ElCheckbox>
               <template v-if="active">
-                <p>从 {{ start }} 起替换第 {{ active.version }} 版的后续安排，已发生任务不变。</p>
+                <p>从 {{ start }} 起替换原计划，已发生任务不变。</p>
                 <p
                   >每日 {{ timeList(active).length }} 次 → {{ timeline.length }} 次。{{ impact }}</p
                 >
@@ -152,12 +153,13 @@
             <ChangeImpact
               v-model="skip"
               :body="preview"
+              :future="start > today"
               :exceptions="(effects?.exceptions || []).filter((s) => s.date >= start)"
               @valid="valid = $event"
               @count="firstCount = $event"
             />
             <p v-if="evidence" class="xz-hint"
-              >识别来源 · {{ evidence.source }} · 确认后保留原识别结果与计划明细</p
+              >识别来源 · {{ displayLabel(evidence.source) }} · 确认后保留原识别结果与计划明细</p
             >
             <div v-for="(m, i) in preview.meds" :key="i" class="xz-record">
               <b>{{ m.name }} · {{ m.spec }}</b
@@ -230,7 +232,7 @@
             :disabled="!valid"
             :loading="busy"
             @click="submit(false)"
-            >{{ active ? '保存长期方案' : '确认创建计划' }}</ElButton
+            >{{ active ? '保存计划变更' : '确认创建计划' }}</ElButton
           >
         </div></div
       >
@@ -347,7 +349,7 @@
     primaryId = computed(() => patient.value?.primary || 0),
     locked = ref(false),
     future = ref(false)
-  const step = ref(ui.single === -2 ? 0 : 1),
+  const step = ref(ui.single == null ? 0 : 1),
     meds = ref<Entry[]>([])
   const inspect = ref<Plan>()
   const ready = computed(() => !!patient.value && locked.value)
@@ -363,7 +365,7 @@
   function choose() {
     if (!patient.value) return
     const initial = existing.value.find((v) => v.id === (draft?.baseId || ui.planId))
-    if (draft || initial || !existing.value.length) begin(initial)
+    if (draft || initial || ui.planPatient || !existing.value.length) begin(initial)
   }
   function begin(p?: Plan) {
     if (!patient.value) return
@@ -406,9 +408,7 @@
   )
   const timeline = computed(() => timeList(preview.value))
   const effects = computed(() => state.value.planImpact[active.value?.id || 0])
-  const impact = computed(() =>
-    start.value === today ? '已执行的时段不会重复提醒。' : '今天的任务保持不变。'
-  )
+  const impact = computed(() => (start.value === today ? '已执行的时段不会重复提醒。' : ''))
   watch(
     routine,
     () => {
@@ -417,14 +417,15 @@
     },
     { deep: true }
   )
-  const picking = ref(ui.single === -1),
+  const picking = ref(false),
     replacing = ref(-1)
   onMounted(() => {
-    if (ui.single >= 0)
+    const index = ui.single
+    if (index != null)
       nextTick(() =>
         document
           .querySelectorAll('.rx-layout .xz-medicine')
-          [ui.single]?.scrollIntoView({ block: 'center' })
+          [index]?.scrollIntoView({ block: 'center' })
       )
   })
   function showPicker(i: number) {
@@ -598,12 +599,10 @@
     )
       return
     const result = active.value
-      ? await save('plans/update', p, '长期方案已更新')
+      ? await save('plans/update', p, '用药计划已更新')
       : await save('plans/save', p, '用药计划已创建')
     if (result) {
       ui.plan = false
-      const plan = result.plans.find((v) => v.patientId === p.patientId && v.start === p.start)
-      if (plan) ElMessage.info('本期 ' + plannedCount(plan) + ' 条任务 · ' + plan.sync)
       if (!primaryId.value && bindNext.value) binding(p.patientId)
     }
   }

@@ -43,23 +43,35 @@
       </template>
       <template #patient="{ row }"><PersonLabel :id="row.id" /></template>
       <template #plan="{ row }">
-        <template v-if="row.plan">
-          <button class="plan-title" @click="view(row.id, true)"
+        <template v-if="showDraft(row.status) && row.drafts.length">
+          <button class="plan-title" @click="view(row.id, 'draft')"
+            ><b>{{ row.drafts[0].title }}</b></button
+          >
+          <small>{{ row.drafts[0].updated }} 暂存</small>
+        </template>
+        <template v-else-if="row.plan">
+          <button class="plan-title" @click="view(row.id)"
             ><b>{{ row.plan.title }}</b></button
           >
-          <span v-if="row.future && row.status === '生效中'" class="xz-tag blue"
-            >后续 {{ row.future }}</span
-          ><span v-if="row.drafts.length" class="xz-tag orange">有草稿</span
+          <button
+            v-if="row.future && row.status === '生效中'"
+            class="xz-tag blue"
+            @click="view(row.id, 'future')"
+            >后续 {{ row.future }}</button
+          ><button v-if="row.drafts.length" class="xz-tag orange" @click="view(row.id, 'draft')"
+            >有草稿</button
           ><small :title="row.plan.start + ' 至 ' + row.plan.end"
             >{{ row.plan.start.slice(2) }} 至 {{ row.plan.end.slice(2) }}</small
-          > </template
-        ><template v-else
-          >{{ row.drafts[0]?.title || row.status
-          }}<small v-if="row.drafts.length">暂存中 · 未下发</small></template
-        >
+          >
+        </template>
+        <span v-else>—</span>
       </template>
       <template #daily="{ row }">
-        <template v-if="row.plan"
+        <template v-if="showDraft(row.status) && row.drafts.length">
+          {{ row.drafts[0].meds.length ? row.drafts[0].meds.length + ' 种药' : '待添加药品' }}
+          <small>未下发</small>
+        </template>
+        <template v-else-if="row.plan"
           ><b>{{ row.plan.meds.length }} 种药 · {{ timeList(row.plan).length }} 次</b>
           <small class="xz-cut" :title="row.plan.meds.map((m: Medicine) => m.name).join('、')"
             >{{ row.plan.meds[0]?.name }}{{ row.plan.meds.length > 1 ? ' 等' : '' }}</small
@@ -67,7 +79,15 @@
         ><span v-else>—</span>
       </template>
       <template #today="{ row }">
-        <button v-if="can(804)" class="plan-title" @click="view(row.id, false)">
+        <span
+          v-if="
+            row.status === '未开始' ||
+            showDraft(row.status) ||
+            (!row.plan && !tasksFor(row.id).length)
+          "
+          >—</span
+        >
+        <button v-else-if="can(804)" class="plan-title" @click="view(row.id, 'day')">
           <b :class="attention(row.id) ? 'attention' : ''">{{
             attention(row.id)
               ? attention(row.id) + ' 条待核实 / 跟进'
@@ -82,8 +102,8 @@
         </button>
       </template>
       <template #sync="{ row }">
-        {{ deviceName(primary(row.id)) }}
-        <small v-if="!row.sync">—</small>
+        <template v-if="can(805)">{{ deviceName(primary(row.id)) }}</template>
+        <small v-if="!row.sync || showDraft(row.status)">—</small>
         <button
           v-else
           class="sync-link"
@@ -91,32 +111,37 @@
             'xz-dot',
             row.sync === '已同步' ? 'green' : row.sync === '同步失败' ? 'red' : 'orange'
           ]"
-          @click="view(row.id, true)"
+          @click="view(row.id)"
           >{{ row.sync }}</button
         >
       </template>
       <template #status="{ row }">
-        <span :class="['xz-badge', row.status === '生效中' ? 'green' : 'gray']">{{
+        <span v-if="showDraft(row.status)" class="xz-badge orange">草稿</span>
+        <span v-else :class="['xz-badge', row.status === '生效中' ? 'green' : 'gray']">{{
           row.status
         }}</span>
       </template>
       <template #operation="{ row }">
-        <ElButton
-          link
-          type="primary"
-          @click="view(row.id, !!row.drafts.length || row.status !== '生效中' || !!filters.sync)"
-          >{{ row.drafts.length ? '查看草稿' : '查看计划' }}</ElButton
+        <template v-if="showDraft(row.status) && row.drafts.length">
+          <ElButton link type="primary" @click="view(row.id, 'draft')">查看草稿</ElButton>
+          <ElButton link type="primary" @click="planFor(row.id, undefined, row.drafts[0].id)"
+            >继续草稿</ElButton
+          >
+        </template>
+        <template v-else>
+          <ElButton v-if="row.status !== '无计划'" link type="primary" @click="view(row.id)"
+            >查看计划</ElButton
+          >
+          <ElButton
+            link
+            type="primary"
+            @click="row.plan ? planFor(row.id, row.plan) : patientPlan(row.id).open()"
+            >{{ row.plan ? '调整计划' : patientPlan(row.id).label }}</ElButton
+          ></template
         >
-        <ElButton
-          link
-          type="primary"
-          @click="row.plan ? planFor(row.id, row.plan) : patientPlan(row.id).open()"
-          >{{ row.plan ? '调整方案' : patientPlan(row.id).label }}</ElButton
-        >
-        <ElButton link type="primary" @click="ui.routineId = row.id">调整作息</ElButton>
       </template>
     </CareGrid>
-    <PlanWorkspace v-if="viewId" :initial="viewId" :long-term="longTerm" @close="viewId = 0" />
+    <PlanWorkspace v-if="viewId" :initial="viewId" :target="target" @close="viewId = 0" />
   </CareFrame>
 </template>
 <script setup lang="ts">
@@ -130,7 +155,7 @@
   import { matchesPatient } from '../services'
   import type { Medicine, Plan } from '../api'
   defineOptions({ name: 'CarePlans' })
-  const { restored, state, grid, primary, planFor, patientPlan, can, tasksFor, schedules, ui } =
+  const { restored, state, grid, primary, planFor, patientPlan, can, tasksFor, schedules } =
     useCarePage()
   const route = useRoute()
   function planColumns(): ColumnOption[] {
@@ -144,7 +169,7 @@
       {
         prop: 'operation',
         label: '操作',
-        width: 215,
+        width: 162,
         fixed: 'right',
         useSlot: true,
         disabled: true
@@ -169,10 +194,11 @@
     sync: planSyncStatuses.find((s) => s === route.query.sync) || ''
   })
   if (restored) Object.assign(filters, restored.filters)
-  const viewId = ref(0),
-    longTerm = ref(false)
-  function view(id: number, shelf: boolean) {
-    longTerm.value = shelf || !schedules(id).length
+  const showDraft = (status: string) => status === '草稿' || filters.status === '草稿'
+  const viewId = ref(0)
+  const target = ref<'day' | 'plan' | 'draft' | 'future'>('plan')
+  function view(id: number, section?: 'day' | 'draft' | 'future') {
+    target.value = section || (filters.status === '未开始' ? 'future' : 'plan')
     viewId.value = id
   }
   function resetFilters() {
@@ -244,6 +270,9 @@
   .plan-title {
     text-align: left;
     max-width: 100%;
+  }
+  .xz-tag {
+    margin-left: 6px;
   }
   .plan-title:hover b,
   .sync-link:hover {

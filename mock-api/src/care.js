@@ -44,6 +44,44 @@ function planSync(c, p) {
   if (!d) return '无设备'
   return d.online ? p.syncIssue || '已同步' : '待同步'
 }
+
+// 在写入提交后模拟音箱回执。预览、离线、已替换或停用的计划不能收到旧回执。
+function deviceReceipts(state) {
+  const pending = new Map()
+  function schedule() {
+    const c = state.care
+    const waiting = new Map()
+    for (const plan of c.plans) {
+      if (!plan.syncIssue || plan.end < c.today) continue
+      const status = planSync(c, plan)
+      if (status === '下发中' || status === '等待回执') waiting.set(plan.id, status)
+    }
+    for (const [id, job] of pending) {
+      if (waiting.get(id) === job.status) continue
+      clearTimeout(job.timer)
+      pending.delete(id)
+    }
+    for (const [id, status] of waiting) {
+      if (pending.has(id)) continue
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        const current = state.care
+        const plan = current.plans.find((v) => v.id === id)
+        if (!plan || plan.end < current.today || planSync(current, plan) !== status) return
+        // 设备状态不改变计划内容的修订号，避免打断药师正在编辑的表单。
+        plan.syncIssue = status === '下发中' ? '等待回执' : ''
+        if (!plan.syncIssue) {
+          plan.lastSync = formatDateTime()
+          note(current, plan.patientId, '小智音箱', plan.title + ' · 设备已回执')
+        }
+        schedule()
+      }, 1000)
+      pending.set(id, { status, timer: timer.unref() })
+    }
+  }
+  return schedule
+}
+
 function schedule(c, date) {
   const rows = []
   for (const plan of c.plans) {
@@ -885,7 +923,7 @@ function planAction(c, b) {
     const steps = { 下发中: '等待回执', 等待回执: b.fail ? '同步失败' : '' }
     plan.syncIssue = b.step ? (steps[plan.syncIssue] ?? '下发中') : ''
     note(c, p.id, b.actor, plan.title + ' · ' + (plan.syncIssue || '设备已回执'))
-    plan.lastSync = formatDateTime()
+    if (!plan.syncIssue) plan.lastSync = formatDateTime()
   } else check(false, '无效操作')
 }
 function taskWrite(c, b) {
@@ -1302,6 +1340,7 @@ function previewChange(c, b) {
   return { before: show(c), after: show(tmp), firstCount: plan?.firstCount }
 }
 export function registerCare(app, state) {
+  const updateReceipts = deviceReceipts(state)
   initFlow(state.care)
   state.care.history = seedHistory(state.care)
   seedServices(state.care)
@@ -1423,6 +1462,7 @@ export function registerCare(app, state) {
         c.revision++
         const result = { ...respond(c, b.viewDate || c.today, req), savedId: id }
         state.care = c
+        updateReceipts()
         return result
       })
     )

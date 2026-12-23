@@ -1,94 +1,172 @@
 <template>
-  <div class="xz-body">
-    <div class="xz-split"
-      ><b>当前及后续安排</b
-      ><div class="xz-line">
-        <ElButton link type="primary" @click="ui.routineId = id">调整作息</ElButton>
-        <ElButton type="primary" plain @click="planFor(id)">{{
-          schedules(id).length ? '安排后续计划' : '创建计划'
-        }}</ElButton></div
-      ></div
-    >
-    <div v-if="!embedded" class="xz-split xz-record"
-      ><span>提醒设备 · {{ primary(id)?.code || '暂未绑定' }}</span
-      ><ElButton type="primary" link @click="binding(id)">管理绑定</ElButton></div
-    >
-    <div v-for="v in schedules(id)" :key="v.id" class="xz-medicine">
-      <div class="xz-split"
-        ><b>{{ v.title }} · 第 {{ v.version }} 版</b
-        ><span :class="['xz-badge', v.sync === '已同步' ? 'green' : 'orange']"
-          >{{ v.start > state.today ? '未开始' : '生效中' }} · {{ v.sync }}</span
-        ></div
-      >
-      <p class="xz-hint"
-        >{{ v.start }} 至 {{ v.end }} {{ v.meds.length }} 种药 · 计划任务
-        {{ plannedCount(v) }} 条</p
-      >
-      <div class="xz-line"
-        ><small>处方 {{ v.rx || '未关联' }}</small>
-        <ElButton v-if="v.evidence" type="primary" link @click="inspect = v">识别记录</ElButton>
-        <ElButton v-if="versions.length" type="primary" link @click="showComparison(v)"
-          >版本对比</ElButton
+  <div class="xz-body plan-shelf">
+    <div v-if="!plans.length && !drafts.length" class="empty-plan">
+      <b>暂无用药计划</b>
+      <PrescriptionLink v-if="can(802) && currentRx" :id="id" :number="currentRx">
+        查看已登记处方 · {{ currentRx }}
+      </PrescriptionLink>
+      <div class="xz-line">
+        <ElButton type="primary" @click="planFor(id)">创建计划</ElButton>
+        <ElButton v-if="can(802)" plain type="primary" @click="startIntake(0, id)"
+          >识别处方</ElButton
         >
       </div>
-      <p class="xz-hint"
-        >最近调整 {{ v.updated }} {{ v.lastSync ? ' · 最近同步 ' + v.lastSync : '' }}</p
+    </div>
+    <section
+      v-for="(v, i) in plans"
+      :key="v.id"
+      class="schedule"
+      :class="{ compact: folded(v, i) }"
+    >
+      <div class="xz-split">
+        <div class="xz-line">
+          <h3>{{ v.start > state.today ? '后续用药计划' : '当前用药计划' }}</h3>
+          <span :class="['xz-badge', v.start > state.today ? 'blue' : 'green']">{{
+            v.start > state.today ? '未开始' : '生效中'
+          }}</span>
+          <span
+            :class="[
+              'xz-dot',
+              v.sync === '已同步' ? 'green' : v.sync === '同步失败' ? 'red' : 'orange'
+            ]"
+          >
+            {{ syncLabel(v) }}
+          </span>
+          <ElButton
+            v-if="v.sync === '同步失败'"
+            link
+            type="primary"
+            :disabled="busy"
+            @click="sync(v)"
+            >重新同步</ElButton
+          >
+          <ElButton
+            v-else-if="
+              profile && i === 0 && can(805) && (v.sync === '无设备' || v.sync === '待同步')
+            "
+            link
+            type="primary"
+            @click="binding(id)"
+            >{{ v.sync === '无设备' ? '绑定设备' : '管理绑定' }}</ElButton
+          >
+        </div>
+        <div class="xz-line actions">
+          <ElButton v-if="!profile || i > 0" :link="i > 0" type="primary" @click="planFor(id, v)">{{
+            i === 0 ? '调整计划' : v.start > state.today ? '调整后续计划' : '调整当前计划'
+          }}</ElButton>
+          <ElButton v-if="i === 0" plain type="primary" @click="planFor(id)">安排后续计划</ElButton>
+          <ElDropdown trigger="click" placement="bottom-end">
+            <ElButton
+              link
+              type="primary"
+              :aria-label="v.start > state.today ? '后续计划更多操作' : '当前计划更多操作'"
+              >更多<ElIcon><ArrowDown /></ElIcon
+            ></ElButton>
+            <template #dropdown>
+              <ElDropdownMenu>
+                <ElDropdownItem @click="details = v">计划详情</ElDropdownItem>
+                <ElDropdownItem
+                  v-if="versions.some((p) => p.id !== v.id)"
+                  @click="showComparison(v)"
+                  >版本对比</ElDropdownItem
+                >
+                <ElDropdownItem v-if="can(802)" @click="ui.routineId = id">调整作息</ElDropdownItem>
+                <ElDropdownItem divided @click="stop(v)"
+                  ><span class="text-danger">停用计划</span></ElDropdownItem
+                >
+              </ElDropdownMenu>
+            </template>
+          </ElDropdown>
+          <ElButton
+            v-if="canFold(v, i)"
+            link
+            type="primary"
+            :aria-expanded="!folded(v, i)"
+            @click="toggle(v.id)"
+          >
+            {{ folded(v, i) ? '展开' : '收起'
+            }}<ElIcon><ArrowDown v-if="folded(v, i)" /><ArrowUp v-else /></ElIcon>
+          </ElButton>
+        </div>
+      </div>
+      <div class="xz-line meta">
+        <span v-if="v.title !== '日常用药计划'">{{ v.title }}</span>
+        <span>{{ v.start }} 至 {{ v.end }}</span>
+        <span>共 {{ v.meds.length }} 种药</span>
+        <PrescriptionLink v-if="can(802) && (v.rx || v.evidence)" :id="id" :number="v.rx" :plan="v">
+          {{ v.rx ? '查看关联处方' : '查看识别记录' }}
+        </PrescriptionLink>
+      </div>
+      <PlanMedicines v-if="!folded(v, i)" :plan="v" @stop="chooseDrug(v, $event)" />
+    </section>
+    <section v-if="drafts.length" class="drafts" :class="{ first: focus === 'draft' }">
+      <div v-for="draft in drafts" :key="draft.id" class="xz-split draft">
+        <div>
+          <span class="xz-tag orange">草稿</span> <b>{{ draft.title }}</b>
+          <small>{{ draft.updated }} · {{ draft.meds.length }} 种药 · 未下发</small>
+        </div>
+        <div class="xz-line">
+          <ElButton
+            :link="!!plans.length || draft.id !== drafts[0].id"
+            type="primary"
+            @click="planFor(id, undefined, draft.id)"
+            >继续编辑</ElButton
+          >
+          <ElButton link type="danger" @click="discard(draft)">删除草稿</ElButton>
+        </div>
+      </div>
+    </section>
+    <section v-if="versions.length" class="history">
+      <button
+        class="xz-line"
+        type="button"
+        :aria-expanded="historyOpen"
+        @click="historyOpen = !historyOpen"
       >
-      <div v-for="(m, i) in v.meds" :key="i" class="xz-record xz-split">
-        <div
-          ><b>{{ m.name }} · {{ m.spec }}</b
-          ><small
-            >{{ displayLabel(m.maker) }} {{ m.pack }} 剩余 {{ m.remaining ?? '—' }}
-            {{ m.stockUnit || m.unit }}</small
+        <ElIcon><ArrowDown v-if="historyOpen" /><ArrowRight v-else /></ElIcon>
+        历史计划 <span class="xz-muted">{{ versions.length }}</span>
+      </button>
+      <template v-if="historyOpen">
+        <details v-for="v in versions" :key="v.id" class="xz-record">
+          <summary
+            >第 {{ v.version }} 版 · {{ v.title }}&emsp;{{ v.reason || '已到期' }}&emsp;{{
+              v.closed
+            }}</summary
           >
           <p
-            >每次 {{ m.dose }} · {{ m.slots?.map((s) => s.time + ' ' + s.guide).join('  ·  ') }}</p
-          ></div
-        >
-        <div class="xz-line"
-          ><ElButton
-            v-if="can(807)"
-            type="primary"
-            link
-            @click="
-              openService('shortages', id, report(v, m)?.id || 0, m.name, '', drugKey(m), v.id)
-            "
-            >{{ report(v, m) ? '缺药 · ' + report(v, m)?.status : '登记缺药' }}</ElButton
-          ><ElButton link type="primary" @click="editOne(v, i)">编辑药品</ElButton
-          ><ElButton link type="danger" @click="chooseDrug(v, i)">停用此药</ElButton></div
-        ></div
-      >
-      <div class="xz-line mt-3">
-        <ElButton type="primary" @click="planFor(id, v)">调整方案</ElButton>
-        <ElButton @click="editOne(v, -1)">新增药品</ElButton>
-        <ElButton v-if="v.sync !== '已同步'" @click="sync(v)">{{
-          v.sync === '下发中'
-            ? '确认下发完成'
-            : v.sync === '等待回执'
-              ? '回执成功'
-              : primary(id)?.online
-                ? '重新同步'
-                : '管理绑定'
-        }}</ElButton>
-        <ElButton v-if="v.sync === '等待回执'" @click="sync(v, true)">回执失败</ElButton>
-        <ElButton type="danger" link @click="stop(v)">停用计划</ElButton>
-      </div>
-    </div>
-    <ElEmpty v-if="!schedules(id).length" :image-size="56" description="暂无生效或待生效计划" />
-    <div
-      v-for="draft in state.drafts.filter((d) => d.patientId === id)"
-      :key="draft.id"
-      class="xz-record xz-split"
+            >原周期 {{ v.start }} 至 {{ v.originalEnd || v.end }} ·
+            {{
+              v.effectiveEnd && v.effectiveEnd < v.start
+                ? '生效前撤销'
+                : '有效至 ' + (v.effectiveEnd || v.end)
+            }}</p
+          >
+          <p v-for="(m, index) in v.meds" :key="index">{{ describe(m) }}</p>
+          <PrescriptionLink
+            v-if="can(802) && (v.rx || v.evidence)"
+            :id="id"
+            :number="v.rx"
+            :plan="v"
+            >查看处方</PrescriptionLink
+          >
+        </details>
+      </template>
+    </section>
+    <ElDialog
+      :model-value="!!details"
+      title="计划详情"
+      width="480px"
+      append-to-body
+      @close="details = undefined"
     >
-      <div
-        ><b>草稿 · {{ draft.title }}</b
-        ><small>{{ draft.updated }} · {{ draft.meds.length }} 种药，未下发</small></div
-      >
-      <div class="xz-line"
-        ><ElButton link type="primary" @click="planFor(id, undefined, draft.id)">继续编辑</ElButton
-        ><ElButton link type="danger" @click="discard(draft)">删除草稿</ElButton></div
-      >
-    </div>
+      <div v-if="details" class="xz-body">
+        <b>{{ details.title }} · 第 {{ details.version }} 版</b>
+        <p>{{ details.start }} 至 {{ details.end }}</p>
+        <p class="mt-3">关联处方&emsp;{{ details.rx || '未关联' }}</p>
+        <p>最近调整&emsp;{{ details.updated }}</p>
+        <p>最近同步&emsp;{{ details.lastSync || '暂无时间记录' }}</p>
+      </div>
+    </ElDialog>
     <ElDialog
       title="停用药品"
       :model-value="!!retire"
@@ -99,7 +177,12 @@
       <template v-if="retire"
         ><b>{{ retire.v.meds[retire.i].name }} {{ retire.v.meds[retire.i].spec }}</b>
         <p class="xz-label">停用生效日</p
-        ><ElDatePicker v-model="endDate" value-format="YYYY-MM-DD" :clearable="false" />
+        ><ElDatePicker
+          v-model="endDate"
+          :disabled-date="outsidePlan"
+          value-format="YYYY-MM-DD"
+          :clearable="false"
+        />
         <p class="xz-warn"
           >从 {{ endDate }} 起取消该药未执行提醒。已发生记录保留。{{
             retire.v.meds.length === 1
@@ -117,24 +200,6 @@
       >
     </ElDialog>
     <ElDialog
-      title="处方识别记录"
-      :model-value="!!inspect"
-      width="610px"
-      append-to-body
-      @close="inspect = undefined"
-    >
-      <img
-        v-if="inspect?.evidence?.image"
-        style="max-height: 300px; max-width: 100%"
-        :src="inspect.evidence.image"
-        alt="处方原图"
-      />
-      <h3>原识别 · {{ inspect?.evidence?.source }}</h3
-      ><p v-for="m in inspect?.evidence?.original" :key="m.name">{{ describe(m) }}</p>
-      <h3 class="xz-label">确认后 · {{ inspect?.updated }}</h3
-      ><p v-for="m in inspect?.meds" :key="m.name">{{ describe(m) }}</p>
-    </ElDialog>
-    <ElDialog
       title="计划版本对比"
       :model-value="!!compare"
       width="720px"
@@ -143,7 +208,7 @@
     >
       <ElSelect v-model="other"
         ><ElOption
-          v-for="v in versions"
+          v-for="v in alternatives"
           :key="v.id"
           :value="v.id"
           :label="'第 ' + v.version + ' 版 · ' + v.title"
@@ -167,50 +232,79 @@
         ></div
       >
     </ElDialog>
-    <h3 class="xz-label">版本记录</h3>
-    <details v-for="v in versions" :key="v.id" class="xz-record">
-      <summary>第 {{ v.version }} 版 · {{ v.title }} {{ v.reason }} {{ v.closed }}</summary>
-      <p
-        >原周期 {{ v.start }} 至 {{ v.originalEnd || v.end }} ·
-        {{
-          v.effectiveEnd && v.effectiveEnd >= v.start ? '有效至 ' + v.effectiveEnd : '生效前撤销'
-        }}</p
-      >
-      <p v-for="m in v.meds" :key="m.name + m.times.join()"
-        >{{ m.name }} · {{ m.dose }} · {{ m.times.join('、') }}</p
-      >
-    </details>
-    <p v-if="!versions.length" class="xz-hint">暂无历史版本</p>
   </div>
 </template>
 <script setup lang="ts">
-  import { displayLabel } from '../services'
-  import { drugKey, useCare, plannedCount, confirmAction } from '../model'
+  import { ArrowDown, ArrowRight, ArrowUp } from '@element-plus/icons-vue'
+  import { drugKey, useCare, confirmAction } from '../model'
   import type { Plan, Medicine } from '../api'
-  const props = defineProps<{ id: number; embedded?: boolean }>()
-  const { busy, openService, can, state, schedules, ui, primary, binding, planFor, save } =
-    useCare()
+  import PlanMedicines from './PlanMedicines.vue'
+  import PrescriptionLink from './PrescriptionLink.vue'
+  const props = defineProps<{
+    id: number
+    profile?: boolean
+    focus?: 'plan' | 'draft' | 'future'
+  }>()
+  const { busy, can, state, schedules, ui, binding, planFor, save, startIntake, person } = useCare()
+  const currentRx = computed(() => person(props.id)?.rx)
+  const plans = computed(() => {
+    const list = schedules(props.id)
+    const next = props.focus === 'future' && list.find((p) => p.start > state.value.today)
+    return next ? [next, ...list.filter((p) => p.id !== next.id)] : list
+  })
+  const drafts = computed(() => state.value.drafts.filter((d) => d.patientId === props.id))
+  const expanded = ref(new Set<number>())
+  const canFold = (v: Plan, i: number) => i > 0 && v.start > state.value.today
+  const folded = (v: Plan, i: number) => canFold(v, i) && !expanded.value.has(v.id)
+  function toggle(id: number) {
+    if (expanded.value.has(id)) expanded.value.delete(id)
+    else expanded.value.add(id)
+  }
+  function syncLabel(v: Plan) {
+    if (v.sync === '无设备') return '未绑定音箱'
+    if (v.sync === '待同步') return '音箱离线 · 待同步'
+    return '音箱' + v.sync
+  }
+  const versions = computed(() => {
+    const { versions, plans, today } = state.value
+    const past = versions.filter((v) => v.patientId === props.id)
+    const expired = plans.filter(
+      (v) => v.patientId === props.id && v.end < today && !past.some((p) => p.id === v.id)
+    )
+    return [...past, ...expired].sort((a, b) => (b.version || 0) - (a.version || 0))
+  })
+  const historyOpen = ref(false)
   const compare = ref<Plan>(),
     other = ref(0),
-    inspect = ref<Plan>(),
+    details = ref<Plan>(),
     retire = ref<{ v: Plan; i: number }>(),
     endDate = ref('')
   const describe = (m: Medicine) =>
-    [m.name, m.spec, m.dose, m.guide, m.times.join('、')].filter(Boolean).join(' · ')
+    [
+      m.name,
+      m.spec,
+      m.dose,
+      m.times
+        .map((t) => t + ' ' + (m.slots?.find((s) => s.time === t)?.guide || m.guide))
+        .join('、')
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  const alternatives = computed(() => versions.value.filter((v) => v.id !== compare.value?.id))
   const otherMeds = (p: Plan) =>
     (p.id === compare.value?.id ? versions.value.find((v) => v.id === other.value) : compare.value)
       ?.meds || []
-  const report = (v: Plan, m: Medicine) =>
-    state.value.shortages.find(
-      (r) =>
-        r.patientId === props.id &&
-        r.planId === v.id &&
-        r.key === drugKey(m) &&
-        r.status !== '已处理'
-    )
   function showComparison(v: Plan) {
     compare.value = v
-    other.value = versions.value[0].id
+    other.value = alternatives.value[0].id
+  }
+  function outsidePlan(day: Date) {
+    if (!retire.value) return true
+    const v = retire.value.v
+    return (
+      day < new Date((v.start > state.value.today ? v.start : state.value.today) + 'T00:00:00') ||
+      day > new Date(v.end + 'T23:59:59')
+    )
   }
   function chooseDrug(v: Plan, i: number) {
     retire.value = { v, i }
@@ -224,7 +318,7 @@
       ? await save(
           'plans/update',
           { ...v, meds, start: endDate.value, reason: '停用 ' + v.meds[i].name, dispatch: true },
-          '药品已停用'
+          endDate.value > state.value.today ? '已设置药品停用日期' : '药品已停用'
         )
       : await save(
           'plans/manage',
@@ -233,15 +327,10 @@
         )
     if (r) retire.value = undefined
   }
-  const versions = computed(() => state.value.versions.filter((v) => v.patientId === props.id))
-  function editOne(v: Plan, i: number) {
-    planFor(props.id, v)
-    ui.single = i
-  }
   async function stop(v: Plan) {
     if (
       await confirmAction(
-        '停止此版本尚未执行的任务，保留历史记录及其他版本。',
+        v.start + ' 至 ' + v.end + ' 的未执行提醒将停止，已发生的记录及其他计划不变。',
         '停用「' + v.title + '」',
         '确认停用'
       )
@@ -252,12 +341,89 @@
     if (await confirmAction('此草稿未下发，删除不会影响生效计划。', '删除草稿', '确认删除'))
       await save('plans/manage', { action: 'discard', id: v.id, patientId: props.id }, '已删除草稿')
   }
-  function sync(v: Plan, fail = false) {
-    if (!primary(props.id)?.online) return binding(props.id)
+  function sync(v: Plan) {
     return save(
       'plans/manage',
-      { patientId: props.id, id: v.id, action: 'sync', step: true, fail },
-      '同步状态已更新'
+      { patientId: props.id, id: v.id, action: 'sync', step: true },
+      '已重新下发计划'
     )
   }
 </script>
+<style scoped lang="scss">
+  .plan-shelf {
+    display: flex;
+    flex-direction: column;
+    container: plan-area / inline-size;
+  }
+  .plan-shelf .xz-line,
+  .plan-shelf .xz-split {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .schedule {
+    padding: 4px 0 10px;
+  }
+  .schedule + .schedule {
+    padding-top: 14px;
+  }
+  .schedule.compact {
+    padding-bottom: 16px;
+  }
+  h3 {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--xz-ink);
+  }
+  .meta {
+    font-size: 13px;
+    margin-top: 6px;
+    gap: 16px;
+    color: var(--xz-text);
+  }
+  .meta .el-button {
+    font-size: 13px;
+  }
+  .actions {
+    gap: 16px;
+  }
+  .drafts.first {
+    order: -1;
+    margin-bottom: 14px;
+  }
+  .draft {
+    background: var(--xz-pale);
+    padding: 12px 14px;
+    border-radius: 8px;
+    margin-block: 8px;
+  }
+  .draft .xz-tag {
+    margin-right: 6px;
+  }
+  .history {
+    padding: 8px 0 0;
+  }
+  .history > button {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--xz-ink);
+    gap: 7px;
+    min-height: 34px;
+  }
+  .history > button:hover {
+    color: var(--xz-blue);
+  }
+  .empty-plan {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    padding: 30px 0;
+  }
+  .empty-plan b {
+    font-size: 16px;
+  }
+  @container plan-area (max-width: 760px) {
+    .schedule .xz-line {
+      column-gap: 9px;
+    }
+  }
+</style>

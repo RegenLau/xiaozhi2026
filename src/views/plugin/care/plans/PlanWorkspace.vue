@@ -27,6 +27,7 @@
             <div class="xz-split"
               ><b>{{ p.name }}</b
               ><span
+                v-if="can(805)"
                 :class="[
                   'xz-dot',
                   p.primary ? (primary(p.id)?.online ? 'green' : 'orange') : 'gray'
@@ -34,7 +35,10 @@
                 >{{ p.primary ? (primary(p.id)?.online ? '在线' : '离线') : '未绑定' }}</span
               ></div
             >
-            <small>{{ p.code }} · {{ p.gender }} {{ p.age }} 岁</small>
+            <small
+              >{{ p.code
+              }}<template v-if="can(802)"> · {{ p.gender }} {{ p.age }} 岁</template></small
+            >
             <div class="xz-split" v-if="can(804)"
               ><span
                 >{{ state.date === state.today ? '今日' : state.date.slice(5) }}
@@ -55,11 +59,16 @@
                 ><h2
                   >{{ current.name }}
                   <span class="xz-muted"
-                    >{{ current.gender }} {{ current.age }} 岁 · {{ current.code }}</span
+                    ><template v-if="can(802)"
+                      >{{ current.gender }} {{ current.age }} 岁 · </template
+                    >{{ current.code }}</span
                   ></h2
-                ><small
-                  >{{ current.rx ? '处方 ' + current.rx : '无关联处方' }} ·
-                  {{ current.pharmacist || '未分配药师' }}</small
+                ><small v-if="can(802)"
+                  >{{ current.diagnosis || '诊断未填写' }} ·
+                  {{ current.pharmacist || '未分配药师' }}
+                  <span v-if="current.allergy" class="xz-warn"
+                    >&emsp;过敏史 {{ current.allergy }}</span
+                  ></small
                 ></div
               >
             </div>
@@ -70,7 +79,7 @@
               }}</ElButton>
             </div>
           </div>
-          <div class="xz-split device">
+          <div v-if="can(805)" class="xz-split device">
             <span
               >提醒设备 · {{ deviceName(main) }} {{ main?.code }}
               <span v-if="main" :class="['xz-dot', main.online ? 'green' : 'orange']">{{
@@ -84,16 +93,15 @@
               @click="section = 'plan'"
               >{{ active.title }} · {{ active.sync }} <ElIcon><ArrowRight /></ElIcon
             ></ElButton>
-            <span v-else-if="active" class="xz-muted">{{ active.title }} · {{ active.sync }}</span>
-            <span v-else class="xz-muted">{{
+            <span v-else-if="section === 'day'" class="xz-muted">{{
               schedules(id).length ? '计划尚未开始' : '暂无生效计划'
             }}</span>
           </div>
         </div>
-        <nav class="xz-split">
+        <nav v-if="can(804)" class="xz-split">
           <ElRadioGroup v-model="section">
-            <ElRadioButton v-if="can(804)" value="day">按日安排</ElRadioButton>
-            <ElRadioButton value="plan">长期方案与草稿</ElRadioButton>
+            <ElRadioButton value="plan">用药计划</ElRadioButton>
+            <ElRadioButton value="day">按日安排</ElRadioButton>
           </ElRadioGroup>
           <ScheduleDate v-if="section === 'day'" />
         </nav>
@@ -131,15 +139,15 @@
               type="primary"
               plain
               @click="section = 'plan'"
-              >查看长期方案与草稿</ElButton
+              >查看用药计划</ElButton
             >
             <ElButton v-else type="primary" @click="planFor(id)">创建用药计划</ElButton>
           </ElEmpty>
           <small v-if="rows.length" class="footnote"
-            >调整或暂停仅对本次生效。修改以后的用药安排，请进入长期方案。</small
+            >调整或暂停仅对本次生效。修改以后的用药安排，请进入用药计划。</small
           >
         </section>
-        <section v-else><PlanShelf :id="id" embedded /></section>
+        <section v-else><PlanShelf :id="id" :focus="focus" /></section>
       </main>
     </div>
   </ElDrawer>
@@ -152,7 +160,7 @@
   import PlanShelf from '../modules/PlanShelf.vue'
   import { matchesPatient } from '../services'
   import ScheduleDate from '../modules/ScheduleDate.vue'
-  const props = defineProps<{ initial: number; longTerm: boolean }>()
+  const props = defineProps<{ initial: number; target: 'day' | 'plan' | 'draft' | 'future' }>()
   const emit = defineEmits<{ close: [] }>()
   const {
     state,
@@ -171,7 +179,8 @@
     keyword = ref(''),
     status = ref(''),
     drug = ref('')
-  const section = ref(props.longTerm || !can(804) ? 'plan' : 'day')
+  const section = ref(props.target === 'day' && can(804) ? 'day' : 'plan')
+  const focus = ref(props.target === 'day' ? 'plan' : props.target)
   const current = computed(() => person(id.value))
   const main = computed(() => primary(id.value))
   const active = computed(() => schedules(id.value).find((p) => p.start <= state.value.today))
@@ -200,6 +209,7 @@
     ].map((v) => ({ ...v, value: subset(v.key).length }))
   )
   const pick = (value: number) => {
+    if (id.value !== value) focus.value = 'plan'
     id.value = value
   }
   watch([id, () => state.value.date], () => {
@@ -207,6 +217,7 @@
     drug.value = ''
   })
   watch(section, () => {
+    if (section.value === 'day') focus.value = 'plan'
     if (section.value === 'plan' && state.value.date !== state.value.today)
       refresh(state.value.today)
   })
@@ -288,11 +299,21 @@
   .patient-banner {
     border-radius: 12px;
     padding: 17px 20px 13px;
+    margin-bottom: 20px;
     background: linear-gradient(
       105deg,
       color-mix(in srgb, var(--xz-blue) 8%, var(--xz-bg)),
       var(--xz-pale)
     );
+  }
+  .patient-banner .xz-split {
+    flex-wrap: wrap;
+  }
+  .patient-banner .xz-line:first-child {
+    flex: 1 1 280px;
+  }
+  .patient-banner .xz-avatar {
+    flex-shrink: 0;
   }
   .device {
     border-top: 1px solid color-mix(in srgb, var(--xz-blue) 11%, transparent);

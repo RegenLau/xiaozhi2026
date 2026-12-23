@@ -1,12 +1,12 @@
 <template>
   <div class="xz-record" v-loading="pending">
-    <b>今日任务变化</b>
+    <b>{{ future ? '今日任务不变' : '今日任务变化' }}</b>
     <p v-if="failed" class="xz-warn"
       >预览未通过，请检查时间或调整保留项。<ElButton link type="primary" @click="load"
         >重试</ElButton
       ></p
     >
-    <template v-else-if="data">
+    <template v-else-if="data && !future">
       <div class="xz-formgrid">
         <div v-for="k in keys" :key="k"
           ><small>{{ k === 'before' ? '变更前' : '变更后' }} · {{ data[k].length }} 次</small>
@@ -33,7 +33,11 @@
 </template>
 <script setup lang="ts">
   import { previewChange, type Plan, type Payload, type Exception } from '../api'
-  const props = defineProps<{ body: Plan | Payload<'patients/manage'>; exceptions: Exception[] }>()
+  const props = defineProps<{
+    body: Plan | Payload<'patients/manage'>
+    exceptions: Exception[]
+    future?: boolean
+  }>()
   const skip = defineModel<string[]>({ required: true })
   const emit = defineEmits<{ valid: [value: boolean]; count: [value?: number] }>()
   const keys = ['before', 'after'] as const
