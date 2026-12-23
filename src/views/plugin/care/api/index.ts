@@ -142,6 +142,9 @@ export interface Device {
   heartbeat: string
 }
 export interface Medicine {
+  startDate?: string
+  quantity?: number | null
+  quantityUnit?: string
   name: string
   guide: string
   dose: string
@@ -398,7 +401,9 @@ interface Actions {
   'devices/import/save': { rows: ImportDevice[] }
   'devices/manage': {
     id?: number
-    action: 'refresh' | 'mini' | 'refreshMemory' | 'clear' | 'test' | 'upgrade'
+    index?: number
+    text?: string
+    action: 'forget' | 'refresh' | 'mini' | 'refreshMemory' | 'clear' | 'test' | 'upgrade'
   }
   'plans/manage': {
     id?: number
@@ -419,6 +424,7 @@ interface Actions {
   'plans/save': Omit<Plan, 'id'>
   'plans/update': Plan
   'tasks/update': {
+    patientId?: number
     id: string
     date: string
     action: 'verify' | 'correct' | 'finishFollow' | 'adjust' | 'pause' | 'resume' | 'retry'

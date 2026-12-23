@@ -66,7 +66,7 @@
                 >取消关联</ElButton
               >
             </div>
-            <p>沿用原档案资料，本次仅追加处方、设备或用药计划。</p>
+            <p>沿用原档案资料，本次仅追加处方、设备或提醒方案。</p>
           </div>
           <ElForm label-position="top" class="xz-formgrid patient-form">
             <template v-if="!existing">
@@ -160,9 +160,7 @@
               </ElCollapseItem>
               <ElCollapseItem
                 name="family"
-                :title="
-                  '家属与联系人' + (form.family.length ? ' · ' + form.family.length + ' 人' : '')
-                "
+                :title="'联系人' + (form.family.length ? ' · ' + form.family.length + ' 人' : '')"
               >
                 <div v-for="(f, i) in form.family" :key="i" class="xz-line family mb-2">
                   <ElInput v-model.trim="f.name" maxlength="24" placeholder="联系人姓名" /><ElInput
@@ -196,26 +194,21 @@
             :locked-ids="locked"
           />
           <p v-else class="xz-hint">当前角色无设备分配权限，沿用档案的设备状态。</p>
-          <ElCheckbox
-            v-if="can(805) && speaker && !speaker.mini"
-            :model-value="scanId === speaker.id"
-            @change="scanId = $event ? speaker?.id : undefined"
-            >已确认患者信息，扫码绑定音箱小程序</ElCheckbox
+          <ElCheckbox v-if="can(805) && speaker && !speaker.mini" v-model="bindMiniAfterSave"
+            >建档后打开小程序绑定二维码</ElCheckbox
           >
-          <p class="xz-hint mt-4">仅保存档案时会保留已录入的处方和设备，稍后可创建用药计划。</p>
+          <p class="xz-hint mt-4">{{
+            priorEnd
+              ? '患者已有提醒方案，保存档案后可在「提醒方案」中调整。'
+              : '仅保存档案时保留处方和设备，稍后可设置提醒。'
+          }}</p>
         </template>
         <template v-else>
           <div class="xz-split mb-3"
             ><b>{{ identity.name }} · {{ form.rx || '无处方编号' }}</b
             ><span class="xz-muted">{{ delivery }}</span></div
           >
-          <IntakePlan
-            :recognized-names="receipt?.meds.map((m) => m.name) || []"
-            v-model:meds="meds"
-            v-model:plan="plan"
-            :routine="identity.routine"
-            :prior-end="priorEnd"
-          />
+          <IntakePlan v-model:meds="meds" v-model:plan="plan" :routine="identity.routine" />
         </template>
       </div>
     </div>
@@ -230,7 +223,8 @@
             >上一步</ElButton
           >
           <small v-if="step === 3 && meds.length" class="plan-summary"
-            >{{ meds.length }} 种药品 · 预计 {{ count }} 次服药任务</small
+            >{{ meds.length }} 种药品 ·
+            {{ meds.reduce((sum, m) => sum + m.slots.length, 0) }} 个用药时次</small
           >
         </div>
         <div>
@@ -242,14 +236,14 @@
             >{{ existing ? '保存至原档案' : '仅保存档案' }}</ElButton
           >
           <ElButton
-            v-if="step < 2 || (step === 2 && can(803))"
+            v-if="step < 2 || (step === 2 && can(803) && !priorEnd)"
             :type="step === 0 && !receipt ? 'default' : 'primary'"
             :disabled="reading || busy"
             @click="next"
             >{{ nextLabel }}</ElButton
           >
           <ElButton v-if="step === 3" type="primary" :loading="busy" @click="submit(true)">{{
-            existing ? '保存并创建计划' : '完成建档并创建计划'
+            existing ? '保存并创建计划' : '完成建档并保存方案'
           }}</ElButton>
         </div>
       </div>
@@ -261,16 +255,8 @@
   import { Check } from '@element-plus/icons-vue'
   import { ElMessage } from 'element-plus'
   import type { Family, IntakeRecognition, Person, RxDetails } from '../api'
-  import {
-    useCare,
-    deviceName,
-    maskPhone,
-    confirmAction,
-    dayShift,
-    plannedCount,
-    slotTime
-  } from '../model'
-  import { entry, normalize, type Entry } from '../planning'
+  import { useCare, deviceName, maskPhone, confirmAction, dayShift, slotTime } from '../model'
+  import { prescriptionEntries, normalize, type Entry } from '../planning'
   import EquipmentSelect from './EquipmentSelect.vue'
   import RoutineFields from './RoutineFields.vue'
   import IntakePrescription from './IntakePrescription.vue'
@@ -330,26 +316,17 @@
     diagnosis: ''
   })
   const reading = ref(false),
-    scanId = ref<number>(),
+    bindMiniAfterSave = ref(false),
     scanned = ref(false)
   const meds = ref<Entry[]>([])
   const priorEnd = computed(() =>
     existing.value ? schedules(existing.value.id).at(-1)?.end : undefined
   )
   const dates = () => {
-    const start = priorEnd.value ? dayShift(priorEnd.value, 1) : today
+    const start = today
     return { start, end: dayShift(start, 29) }
   }
   const plan = ref({ title: '日常用药计划', ...dates() })
-  const count = computed(() =>
-    plannedCount({
-      id: 0,
-      patientId: existingId.value,
-      ...plan.value,
-      meds: meds.value.map(normalize),
-      cutoff: plan.value.start === today ? state.value.clock : ''
-    })
-  )
   watch(
     () => identity.value.routine,
     (routine) => {
@@ -371,13 +348,13 @@
   watch(
     () => speaker.value?.id,
     () => {
-      scanId.value = undefined
+      bindMiniAfterSave.value = false
     }
   )
   const delivery = computed(() => {
     const d = device(binding.value.primary)
-    if (!d) return '未绑定音箱，计划暂不下发'
-    return '小智音箱 · ' + d.code + (d.online ? '，创建计划后下发' : '，离线待同步')
+    if (!d) return '未绑定音箱，暂不发送提醒'
+    return '小智音箱 · ' + d.code + (d.online ? '，保存方案后下发' : '，离线待同步')
   })
   const rxConflict = computed(() => state.value.prescriptions.find((r) => r.number === form.rx))
   const similar = computed(() =>
@@ -395,7 +372,7 @@
   function reuse(p: Person) {
     if (!matches(p) || p.archived) return
     if (selected && linked(p.id).some((d) => d.kind === selected.kind))
-      return ElMessage.warning('该患者已绑定音箱，请从档案更换设备')
+      return ElMessage.warning('该患者已绑定音箱，请先解除原绑定')
     existingId.value = p.id
     binding.value = initialBinding()
     Object.assign(plan.value, dates())
@@ -422,7 +399,7 @@
       diagnosis: context.patientId ? r.details.diagnosis : displayLabel(r.details.diagnosis),
       birthday: ''
     })
-    meds.value = r.meds.map(entry)
+    meds.value = prescriptionEntries(r.meds, today)
   }
   async function clearReceipt() {
     if (
@@ -439,18 +416,18 @@
     undoReuse()
     receipt.value = undefined
     Object.assign(form, newPatient())
-    scanId.value = undefined
+    bindMiniAfterSave.value = false
     scanned.value = false
-    plan.value.title = '日常用药计划'
+    Object.assign(plan.value, dates())
     meds.value = []
   }
   async function fillScan() {
     if (
       (form.name || form.phone || form.family.length || form.document || meds.value.length) &&
       !(await confirmAction(
-        '使用扫码示例将清空本次录入的患者资料和方案。入口选定的设备会保留。',
+        '扫码将替换本次录入的患者资料和方案。入口选定的设备会保留。',
         '扫码录入',
-        '使用示例'
+        '扫码录入'
       ))
     )
       return
@@ -522,17 +499,13 @@
         (v) => v.end >= plan.value.start && v.start <= plan.value.end
       )
     )
-      return '已有同期计划，请调整计划日期'
+      return '该患者已有提醒方案，请保存至原档案后从提醒方案中修改'
     if (!meds.value.length) return '请添加药品或仅保存档案'
     for (const m of meds.value) {
       if (!m.amount || !m.unit.trim() || m.slots.some((s) => !s.time || !s.guide))
         return '请补全 ' + m.name + ' 的用量、用法与提醒时间'
-      if (m.confirmed === false) {
-        content.value
-          ?.querySelectorAll('.xz-medicine')
-          [meds.value.indexOf(m)]?.scrollIntoView({ block: 'nearest' })
-        return '请确认「' + m.name + '」的识别结果'
-      }
+      if (!m.startDate || m.startDate < today || m.startDate > plan.value.end)
+        return '请检查药品的开始日期'
     }
   }
   async function submit(withPlan: boolean) {
@@ -544,8 +517,8 @@
       step.value === 3 &&
       meds.value.length &&
       !(await confirmAction(
-        '已录入的处方和设备会保存，本次用药计划及其调整不会保存。',
-        '暂不创建计划',
+        '已录入的处方和设备会保存，本次提醒方案及其调整不会保存。',
+        '暂不创建提醒方案',
         '确认保存档案'
       ))
     )
@@ -572,8 +545,7 @@
         contact: main ? main.name + '（' + main.relation + '）' : '',
         ...(can(805) ? binding.value : { devices: [], primary: 0 }),
         deviceId: context.deviceId,
-        scanId: scanId.value,
-        checked: !!existing.value || !!scanId.value,
+        checked: !!existing.value,
         source: receipt.value?.source || (scanned.value ? '扫码建档' : '手动建档'),
         evidence: receipt.value
           ? {
@@ -585,11 +557,14 @@
           : undefined,
         plan: withPlan ? { ...plan.value, meds: meds.value.map(normalize) } : undefined
       },
-      withPlan ? '档案已保存，用药计划已创建' : existing.value ? '已保存至原档案' : '患者档案已创建'
+      withPlan ? '已保存患者档案和提醒方案' : existing.value ? '已保存至原档案' : '患者档案已创建'
     )
     if (result?.savedId) {
+      const target = speaker.value
       ui.intake = null
       if (!context.patientId) showPatient(result.savedId)
+      if (bindMiniAfterSave.value && target?.patientId === result.savedId && !target.mini)
+        ui.miniDevice = target.id
     }
   }
   async function cancel() {

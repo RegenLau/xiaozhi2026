@@ -9,7 +9,7 @@
     <ElSelect
       :disabled="locked"
       :model-value="model.primary || undefined"
-      placeholder="暂不绑定"
+      placeholder="输入设备编号或选择待分配音箱"
       filterable
       default-first-option
       clearable
@@ -26,7 +26,7 @@
     <p v-if="model.primary && !device(model.primary)?.online" class="xz-warn"
       >音箱离线，恢复连接后才能同步提醒。</p
     >
-    <p v-else-if="!model.primary" class="xz-hint">未绑定音箱时，服药任务仅保留在后台。</p>
+    <p v-else-if="!model.primary" class="xz-hint">未绑定音箱时可以保存档案，设备不会收到提醒。</p>
   </div>
 </template>
 <script setup lang="ts">

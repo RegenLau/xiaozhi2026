@@ -2,18 +2,18 @@ import { careMenus } from './care-data.js'
 import { failure, formatDateTime, nextId, paginate, placeholderImage, success } from './helpers.js'
 
 const roles = [
-  [801, '药师', 'R_PHARMACIST', '周药师', '患者随访与用药管理'],
+  [801, '药师', 'R_PHARMACIST', '周药师', '患者与提醒方案管理'],
   [802, '业务管理员', 'R_BUSINESS', '业务管理员', '业务与账号管理'],
   [803, '设备管理员', 'R_DEVICE', '设备管理员', '设备维护与分配'],
-  [1, '系统管理员', 'R_CARE_ADMIN', '系统管理员', '全部演示功能']
+  [1, '系统管理员', 'R_CARE_ADMIN', '系统管理员', '全部管理功能']
 ]
 const token = (id) => 'mock-care-preview' + (id === 801 ? '' : '-' + id)
 const sections = {
-  workbench: 801,
+  workbench: 2,
   patients: 802,
   health: 806,
   plans: 803,
-  tasks: 804,
+  tasks: 803,
   shortages: 807,
   devices: 805,
   messages: 808,
@@ -23,8 +23,8 @@ const sections = {
 const titles = {
   health: '慢病指标',
   patients: '患者档案',
-  plans: '用药计划',
-  tasks: '服药任务',
+  plans: '提醒方案',
+  tasks: '今日计划',
   shortages: '缺药上报',
   devices: '设备管理',
   messages: '提醒消息',
@@ -32,19 +32,9 @@ const titles = {
   user: '管理员',
   role: '角色权限'
 }
-const labels = { 3: '系统设置', 4: '管理员管理', 6: '角色与权限' }
-const business = careMenus.map((row) => row[0])
+const business = [1, 2, ...careMenus.map((row) => row[0])]
 export function carePermissions(state) {
-  const shared = state.menus.filter((m) => m.type === 3 && [4, 6, 16].includes(m.parent_id))
-  const ids = [...business, 3, 4, 6, 16, ...shared.map((m) => m.id)]
-  const menus = ids
-    .map((id) => state.menus.find((m) => m.id === id))
-    .filter(Boolean)
-    .map((m) => ({
-      ...m,
-      name: labels[m.id] || m.name,
-      parent_id: m.id === 16 ? 3 : m.parent_id
-    }))
+  const menus = state.menus.filter((m) => m.id !== 21)
   menus.push({
     ...menus.find((m) => m.id === 809),
     id: 814,
@@ -55,13 +45,6 @@ export function carePermissions(state) {
     component: '',
     slug: 'care:conversations:export',
     code: ''
-  })
-  menus.push({
-    ...menus.find((m) => m.id === 814),
-    id: 815,
-    parent_id: 804,
-    name: '更正服药结果',
-    slug: 'care:correct'
   })
   return menus
 }
@@ -84,7 +67,7 @@ function audit(state, req, res, name) {
     update: '更新',
     manage: '处理',
     bind: '绑定变更',
-    send: '模拟推送',
+    send: '推送',
     cancel: '取消推送',
     retry: '重试',
     verify: '核实',
@@ -110,9 +93,9 @@ function audit(state, req, res, name) {
             ? body.message
             : actions[req.body?.action] || actions[action] || '处理'),
         ip: '127.0.0.1',
-        ip_location: '本机模拟',
+        ip_location: '本机',
         request_data: '{}',
-        remark: '模拟操作',
+        remark: '',
         create_time: formatDateTime()
       })
     }
@@ -160,7 +143,9 @@ export function setupPreview(app, state, routeMenuTree) {
           : id === 801
             ? [...business]
             : all
-                .filter((m) => ![6, 16].includes(m.id) && ![6, 16].includes(m.parent_id))
+                .filter(
+                  (m) => business.includes(m.id) || [3, 4, 814].includes(m.id) || m.parent_id === 4
+                )
                 .map((m) => m.id)
       )
     }
@@ -172,7 +157,7 @@ export function setupPreview(app, state, routeMenuTree) {
       roles: [code],
       email: '',
       phone: '',
-      signed: '本机演示账号',
+      signed: '小智用药管理',
       avatar: placeholderImage(name.slice(0, 1))
     })
   }
@@ -191,17 +176,17 @@ export function setupPreview(app, state, routeMenuTree) {
   app.post('/mock/care-preview', (req, res) => {
     const id = roles.find((r) => r[2] === (req.body?.role || 'R_PHARMACIST'))?.[0]
     const home = permissions(id).find((m) => m.type === 2)
-    if (!id || !home) return res.json(failure(403, '该演示角色已禁用或没有可访问页面'))
+    if (!id || !home) return res.json(failure(403, '该角色已禁用或没有可访问页面'))
     const now = formatDateTime()
     state.loginLogs.unshift({
       id: nextId(state.loginLogs),
       username: profiles.get(id).username,
       ip: '127.0.0.1',
       ip_location: '本机',
-      os: '模拟',
+      os: '—',
       browser: '浏览器',
       status: 1,
-      message: '切换演示视角',
+      message: '快捷登录',
       login_time: now,
       create_time: now
     })
@@ -211,7 +196,12 @@ export function setupPreview(app, state, routeMenuTree) {
         expires_in: 28800,
         access_token: token(id),
         refresh_token: '',
-        home: home.path.startsWith('/') ? home.path : '/system/' + home.path
+        home:
+          home.id === 2
+            ? '/dashboard/console'
+            : home.path.startsWith('/')
+              ? home.path
+              : '/system/' + home.path
       })
     )
   })
@@ -222,7 +212,7 @@ export function setupPreview(app, state, routeMenuTree) {
       menus = permissions(id),
       has = (key) => menus.some((m) => m.id === key)
     const user = profiles.get(id)
-    const deny = () => res.json(failure(403, '当前演示角色没有此操作权限'))
+    const deny = () => res.json(failure(403, '当前角色没有此操作权限'))
     if (!menus.length) return res.json(failure(401, '角色已停用或无可用菜单'))
     req.carePreview = true
     const account = state.users.find((u) => u.id === 900)
@@ -232,19 +222,24 @@ export function setupPreview(app, state, routeMenuTree) {
     req.careDept = id === 801 ? account.dept_id : 1
     req.careScope = state.roles.find((r) => r.id === id)?.care_scope || '全部患者'
     req.careAccess = menus.map((m) => m.id)
+    if (has(803)) req.careAccess.push(804)
     const buttons = id === 1 ? ['*'] : ['care:manage', ...menus.map((m) => m.slug).filter(Boolean)]
     const core = req.baseUrl === '/core',
       path = req.path
     if (core && path === '/system/user') return res.json(success({ ...user, buttons }))
     if (core && path === '/system/menu') {
       const center = state.menus.find((m) => m.id === 21)
-      const parent = menus.find((m) => m.type === 1)
+      const parent = menus.find((m) => m.id === 1)
       return res.json(
         success(
           routeMenuTree({
             menus: [
               ...menus,
-              { ...center, parent_id: parent?.id || 0, path: '/dashboard/user-center' }
+              {
+                ...center,
+                parent_id: parent?.id || 0,
+                path: parent ? center.path : '/dashboard/user-center'
+              }
             ]
           })
         )
@@ -278,6 +273,7 @@ export function setupPreview(app, state, routeMenuTree) {
       ].includes(path)
     )
       return next()
+    if (id === 1 && !(req.baseUrl === '/app' && path.startsWith('/care/'))) return next()
     if (core) {
       if (path.startsWith('/user/') && has(4)) {
         const action = path.split('/')[2]
@@ -319,9 +315,23 @@ export function setupPreview(app, state, routeMenuTree) {
     } else if (req.baseUrl === '/app' && path.startsWith('/care/')) {
       const section = path.split('/')[2]
       const body = req.body || {}
-      if (path === '/care/tasks/update' && body.action === 'correct' && !has(815)) return deny()
-      if (path === '/care/conversations/manage' && body.result && !has(804)) return deny()
-      if (path === '/care/shortages/manage' && body.quantity != null && !has(803)) return deny()
+      if (path === '/care/tasks/update' && !['adjust', 'pause', 'resume'].includes(body.action))
+        return deny()
+      if (path === '/care/conversations/manage' || path === '/care/workbench/advance') return deny()
+      if (
+        section === 'patients' &&
+        ['family', 'memory', 'syncMemory', 'shortage'].includes(body.action)
+      )
+        return deny()
+      if (
+        path === '/care/devices/manage' &&
+        !['mini', 'forget', 'test', 'refreshMemory', 'refresh'].includes(body.action)
+      )
+        return deny()
+      if (section === 'devices' && !['index', 'manage', 'bind'].includes(path.split('/')[3]))
+        return deny()
+      if (path.includes('/import/') || (path === '/care/plans/manage' && body.action !== 'stop'))
+        return deny()
       if (
         path === '/care/patients/manage' &&
         ((body.action === 'routine' && !has(803)) || (body.action === 'reuse' && !has(805)))
@@ -344,7 +354,6 @@ export function setupPreview(app, state, routeMenuTree) {
         state.care.patients.find((p) => p.id === body.patientId)?.primary !== body.primary
       )
         return deny()
-      if (path === '/care/workbench/advance' && id !== 1) return deny()
       if (section !== 'overview' && !has(sections[section])) return deny()
       if (path === '/care/conversations/export' && !has(814)) return deny()
       if (path === '/care/patients/manage' && req.body?.action === 'shortage' && !has(807))

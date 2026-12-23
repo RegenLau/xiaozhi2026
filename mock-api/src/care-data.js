@@ -1,26 +1,18 @@
 import { formatDateTime } from './helpers.js'
 
 export const careMenus = [
-  [801, 0, '工作台', 'CareWorkbench', 'workbench', 'ri:dashboard-line'],
-  [810, 0, '患者管理', 'CarePeople', 'people', 'ri:group-line', true],
-  [802, 810, '患者档案', 'CarePatients', 'patients', 'ri:contacts-book-line'],
-  [806, 810, '慢病指标', 'CareHealth', 'health', 'ri:heart-pulse-line'],
-  [811, 0, '用药管理', 'CareMedication', 'medication', 'ri:capsule-line', true],
-  [803, 811, '用药计划', 'CarePlans', 'plans', 'ri:calendar-schedule-line'],
-  [804, 811, '服药任务', 'CareTasks', 'tasks', 'ri:calendar-check-line'],
-  [807, 811, '缺药上报', 'CareShortages', 'shortages', 'ri:medicine-bottle-line'],
+  [802, 0, '患者管理', 'CarePatients', 'patients', 'ri:contacts-book-line'],
+  [803, 0, '提醒方案', 'CarePlans', 'plans', 'ri:calendar-schedule-line'],
   [805, 0, '设备管理', 'CareDevices', 'devices', 'ri:device-line'],
-  [812, 0, '消息与对话', 'CareCommunication', 'communication', 'ri:chat-3-line', true],
-  [808, 812, '提醒消息', 'CareMessages', 'messages', 'ri:notification-3-line'],
-  [809, 812, '对话记录', 'CareConversations', 'conversations', 'ri:chat-history-line']
-].map(([id, parent, title, code, path, icon, group], i) => [
+  [809, 0, '对话记录', 'CareConversations', 'conversations', 'ri:chat-history-line']
+].map(([id, parent, title, code, path, icon], i) => [
   id,
   parent,
   title,
   code,
-  group ? 1 : 2,
+  2,
   '/' + path,
-  group ? '' : '/plugin/care/' + path + '/index',
+  '/plugin/care/' + path + '/index',
   icon,
   { sort: 310 - i }
 ])
@@ -145,7 +137,7 @@ export function createCareState() {
       '20 mg'
     ][i],
     pack: i % 2 ? '14 粒/盒' : '28 片/盒',
-    maker: ['云川制药', '松庭药业', '海和制药'][i % 3] + '（模拟）',
+    maker: ['云川制药', '松庭药业', '海和制药'][i % 3],
     unit: name.includes('胶囊') ? '粒' : '片',
     color: ['#326fe2', '#139d94', '#e6964a', '#8267d4'][i % 4]
   }))
@@ -213,10 +205,10 @@ export function createCareState() {
   }
   for (const d of devices) {
     Object.assign(d, {
-      mini: d.kind === '音箱' && !!d.patientId && d.id !== 2,
+      mini: d.kind === '音箱' && ((!!d.patientId && d.id !== 2) || d.id === 11),
       wifi: d.online ? '信号良好' : '未连接',
       battery: d.battery ?? 92 - d.id * 3,
-      memories: d.kind === '音箱' && d.patientId ? ['播报音量适中'] : [],
+      memories: d.kind === '音箱' && d.patientId ? ['播报音量适中', '偏好普通话播报'] : [],
       log: d.patientId ? [{ patientId: d.patientId, at: d.bound, text: '首次绑定' }] : [],
       lastAction: ''
     })
@@ -229,6 +221,9 @@ export function createCareState() {
       pack,
       maker,
       unit,
+      startDate: plan.start,
+      quantity: 2,
+      quantityUnit: '盒',
       remaining: i === 3 ? 6 : 35,
       slots: m.times.map((time, j) => ({
         time,
@@ -293,11 +288,11 @@ export function intakeExample(c, patient) {
   return {
     patient: { name, age, phone, gender, rx },
     details: {
-      facility: '示例社区卫生服务中心',
+      facility: '江宁路社区卫生服务中心',
       department: '全科门诊',
-      prescriber: '示例医师',
+      prescriber: '李文华',
       issued: c.today,
-      diagnosis: patient?.diagnosis || '高血压随访（模拟）'
+      diagnosis: patient?.diagnosis || '高血压随访'
     },
     meds
   }
@@ -306,18 +301,19 @@ export function scanExamples(c) {
   const sample = c.patients.length + 1
   return {
     patient: {
-      name: '示例患者' + sample,
+      name: ['苏秋云', '程惠兰', '余秀华', '冯惠珍'][sample % 4],
       phone: '1390000' + (2000 + sample),
       gender: '女',
       age: 65,
-      rx: 'DEMO-' + (26000 + sample)
+      rx: 'RX-' + (26000 + sample)
     },
     prescription: c.catalog.slice(0, 2).map((name, i) => ({
       name,
       dose: '1 片',
       times: [i ? '19:00' : '12:30'],
       guide: '遵医嘱',
-      confirmed: false
+      quantity: 1,
+      quantityUnit: '盒'
     }))
   }
 }

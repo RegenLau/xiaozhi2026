@@ -151,6 +151,19 @@ async function handleRouteGuard(
     return
   }
 
+  if (to.path === '/workbench') {
+    next({ path: '/dashboard/console', replace: true })
+    return
+  }
+  if (to.path === '/tasks') {
+    next({
+      path: '/plans',
+      query: { patientId: to.query.patientId, date: to.query.date },
+      replace: true
+    })
+    return
+  }
+
   if (shouldShowRouteLoading(to, userStore)) {
     openLoading()
   }

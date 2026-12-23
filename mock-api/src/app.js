@@ -367,14 +367,8 @@ export function createApp() {
         (b.role_ids && !b.role_ids.map(Number).includes(801)) ||
         (b.realname && b.realname !== u.realname)
       ) {
-        if (
-          state.care.patients.some((p) => !p.deleted && p.pharmacist === u.realname) ||
-          state.care.shortages.some((s) => s.status === '处理中' && s.handler === u.realname) ||
-          Object.values(state.care.history).some(
-            (t) => (state.care.overrides[t.id]?.owner ?? t.owner) === u.realname
-          )
-        )
-          return res.json(failure(422, '请先用「转交业务」移交患者、回访及处理中缺药'))
+        if (state.care.patients.some((p) => !p.deleted && p.pharmacist === u.realname))
+          return res.json(failure(422, '请先在患者档案中变更管理药师'))
       }
     }
     next()

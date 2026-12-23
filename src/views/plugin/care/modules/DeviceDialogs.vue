@@ -1,233 +1,149 @@
 <template>
-  <ElDialog
-    v-if="ui.deviceDetail && d"
-    :model-value="true"
+  <ElDrawer
+    v-if="ui.deviceDetail && detail"
+    v-model="ui.deviceDetail"
     title="设备详情"
-    width="600px"
-    class="xz-archive"
-    align-center
-    @close="ui.deviceDetail = false"
+    class="xz-drawer"
+    size="min(510px,95vw)"
+    destroy-on-close
   >
     <div class="xz-body">
-      <div class="xz-callout xz-split">
-        <div
-          ><strong>{{ d.alias }}</strong
-          ><p>{{ deviceName(d) }} · {{ d.code }}</p></div
+      <div class="xz-line"
+        ><b class="xz-big">{{ detail.alias }}</b
+        ><span :class="['xz-dot', detail.online ? 'green' : 'orange']">{{
+          detail.online ? '在线' : '离线'
+        }}</span></div
+      >
+      <dl class="xz-facts">
+        <dt>设备编号</dt><dd>{{ detail.code }}</dd
+        ><dt>绑定患者</dt><dd>{{ person(detail.patientId)?.name || '待分配' }}</dd> <dt>小程序</dt
+        ><dd>{{ detail.mini ? '已绑定' : '未绑定' }}</dd
+        ><dt>绑定日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
+        ><dd>{{ detail.battery == null ? '—' : detail.battery + '%' }}</dd
+        ><dt>WiFi 状态</dt><dd>{{ detail.wifi }}</dd> <dt>固件版本</dt><dd>{{ detail.version }}</dd
+        ><dt>最后活跃</dt><dd>{{ detail.heartbeat }}</dd>
+      </dl>
+      <div class="xz-line">
+        <ElButton
+          type="primary"
+          plain
+          :disabled="!detail.online"
+          :loading="busy"
+          @click="save('devices/manage', { id: detail.id, action: 'test' }, '连通测试通过')"
+          >连通测试</ElButton
         >
-        <span :class="['xz-badge', d.online ? 'green' : 'gray']">{{
-          d.online ? '在线' : '离线'
-        }}</span>
+        <ElButton @click="ui.memoryDevice = detail.id">设备记忆体</ElButton>
+        <ElButton v-if="detail.patientId && can(802)" @click="ui.miniDevice = detail.id">{{
+          detail.mini ? '解除小程序绑定' : '扫码绑定小程序'
+        }}</ElButton>
       </div>
-      <p v-if="owner?.primary === d.id && !d.online" class="xz-warn mt-3"
-        >音箱离线，后续提醒等待同步。请检查设备连接或换机。</p
-      >
-      <ElTabs class="mt-3">
-        <ElTabPane label="设备信息">
-          <dl class="xz-facts">
-            <dt>设备 SN</dt><dd>{{ d.sn }}</dd
-            ><dt>MAC</dt><dd>{{ d.mac || '尚未映射' }}</dd
-            ><dt>设备来源</dt><dd>{{ deviceName(d) }}</dd> <dt>绑定患者</dt
-            ><dd>{{ owner?.name || '待分配' }}</dd> <dt>绑定日期</dt><dd>{{ d.bound || '—' }}</dd
-            ><dt>最后心跳</dt><dd>{{ d.heartbeat }}</dd> <dt>固件版本</dt><dd>{{ d.version }}</dd>
-            <dt>电量</dt><dd>{{ d.battery == null ? '待同步' : d.battery + '%' }}</dd>
-            <template v-if="d.kind === '音箱'"
-              ><dt>小程序</dt><dd>{{ d.mini ? '已绑定' : '未绑定' }}</dd
-              ><dt>Wi-Fi</dt><dd>{{ d.wifi }}</dd></template
-            >
-          </dl>
-          <div class="xz-line mt-5">
-            <ElButton @click="operate('test')" :disabled="!d.online">连通测试</ElButton>
-            <ElButton @click="operate('upgrade')" :disabled="!d.online || d.version === '2.4.0'"
-              >更新固件</ElButton
-            >
-            <ElButton
-              v-if="d.kind === '音箱' && owner"
-              type="primary"
-              plain
-              @click="operate('mini')"
-              >{{ d.mini ? '解除小程序绑定' : '扫码绑定小程序' }}</ElButton
-            >
-          </div>
-          <p v-if="!d.online || d.lastAction" class="xz-hint"
-            >{{ !d.online ? '设备离线，测试与固件升级暂不可用。' : ''
-            }}{{ displayLabel(d.lastAction) }}</p
-          >
-          <p v-if="d.lastCheck" class="xz-hint">状态刷新于 {{ d.lastCheck }}</p>
-          <div v-if="owner && (can(809) || can(808))" class="xz-record">
-            <div class="xz-split"
-              ><b>最近互动</b
-              ><div>
-                <ElButton
-                  v-if="can(808)"
-                  link
-                  type="primary"
-                  @click="go('messages', { patientId: owner.id, deviceId: d.id })"
-                  >推送记录</ElButton
-                >
-                <ElButton
-                  v-if="can(809)"
-                  link
-                  type="primary"
-                  @click="go('conversations', { patientId: owner.id, deviceId: d.id })"
-                  >对话记录</ElButton
-                ></div
-              ></div
-            >
-            <small>{{
-              recent ? recent.at + ' · ' + recent.text : '当前患者暂无该设备的互动记录'
-            }}</small></div
-          >
-        </ElTabPane>
-        <ElTabPane v-if="d.kind === '音箱'" label="设备记忆">
-          <div class="mt-3"
-            ><div class="xz-split"
-              ><b>设备记忆体</b
-              ><ElButton type="primary" link :disabled="!d.online" @click="operate('refreshMemory')"
-                >刷新记忆</ElButton
-              ><ElButton type="danger" link :disabled="!d.memories.length" @click="operate('clear')"
-                >清除记忆</ElButton
-              ></div
-            >
-            <p class="xz-hint">{{ d.memories.join('、') || '暂无设备记忆' }}</p
-            ><small v-if="d.memoryRead">读取于 {{ d.memoryRead }}</small></div
-          >
-        </ElTabPane>
-        <ElTabPane label="绑定与变更记录">
-          <div class="xz-label">绑定期间</div>
-          <small v-if="!d.periods?.length">暂无绑定期间</small>
-          <p v-for="v in d.periods" :key="v.start + v.patientId"
-            >{{ v.start }} 至 {{ v.end || '现在' }} ·
-            {{ person(v.patientId)?.name || '历史档案' }}</p
-          >
-          <div class="xz-label">绑定与变更历史</div>
-          <p class="xz-hint" v-for="(h, i) in d.log" :key="i"
-            >{{ h.at }} {{ owner?.id === h.patientId ? owner.name : '历史绑定' }} {{ h.text }}</p
-          >
-          <small v-if="!d.log.length">暂无绑定记录</small>
-        </ElTabPane></ElTabs
-      >
+      <p v-if="!detail.online" class="xz-hint">音箱离线，恢复连接后可测试。</p>
+      <p v-else-if="detail.lastAction" class="xz-hint">{{ detail.lastAction }}</p>
     </div>
     <template #footer>
-      <ElButton @click="fromDetail('edit')">编辑设备</ElButton>
-      <ElButton v-if="!owner && can(802)" @click="fromDetail('create')">为新患者建档</ElButton>
-      <ElButton type="primary" @click="fromDetail('bind')">{{
-        owner ? '管理绑定' : '分配设备'
+      <ElButton
+        v-if="can(809) && detail.patientId"
+        @click="go('conversations', { patientId: detail.patientId })"
+        >对话记录</ElButton
+      >
+      <ElButton v-if="detail.patientId" @click="binding(detail.patientId)">解绑设备</ElButton>
+      <template v-else>
+        <ElButton @click="binding(0, detail.id)">绑定已有患者</ElButton>
+        <ElButton v-if="can(802)" type="primary" @click="createPatient(detail.id)"
+          >患者建档</ElButton
+        >
+      </template>
+    </template>
+  </ElDrawer>
+  <ElDrawer
+    v-if="mem"
+    :model-value="true"
+    title="设备记忆体"
+    class="xz-drawer"
+    size="min(490px,95vw)"
+    append-to-body
+    @close="ui.memoryDevice = 0"
+  >
+    <div class="xz-body">
+      <div class="xz-split"
+        ><b>{{ mem.code }} · {{ person(mem.patientId)?.name || '待分配' }}</b>
+        <ElButton
+          :loading="busy"
+          @click="save('devices/manage', { id: mem.id, action: 'refreshMemory' }, '记忆已刷新')"
+          >刷新</ElButton
+        >
+      </div>
+      <small v-if="mem.memoryRead">读取于 {{ mem.memoryRead }}</small>
+      <div v-for="(text, index) in mem.memories" :key="text + index" class="xz-split xz-record">
+        <span>{{ text }}</span
+        ><ElButton link type="danger" :disabled="busy" @click="forget(index, text)">清除</ElButton>
+      </div>
+      <ElEmpty v-if="!mem.memories.length" :image-size="70" description="暂无设备记忆" />
+    </div>
+  </ElDrawer>
+  <ElDialog
+    v-if="mini"
+    :model-value="true"
+    :title="mini.mini ? '解除小程序绑定' : '扫码绑定小程序用户'"
+    width="416px"
+    align-center
+    append-to-body
+    @close="ui.miniDevice = 0"
+  >
+    <div class="xz-body text-center">
+      <b>{{ person(mini.patientId)?.name }} · {{ mini.code }}</b>
+      <p v-if="mini.mini" class="xz-hint">仅解除小程序关联，患者仍绑定当前音箱。</p>
+      <template v-else>
+        <div class="qr"
+          ><QrcodeVue :size="160" :value="'xiaozhi-local:bind/' + mini.id + '/' + state.revision"
+        /></div>
+        <p>请患者扫码后确认绑定</p>
+      </template>
+    </div>
+    <template #footer>
+      <ElButton @click="ui.miniDevice = 0">取消</ElButton>
+      <ElButton :type="mini.mini ? 'danger' : 'primary'" :loading="busy" @click="toggleMini">{{
+        mini.mini ? '确认解除' : '已扫码，确认绑定'
       }}</ElButton>
     </template>
   </ElDialog>
-  <ElDialog
-    v-if="ui.deviceForm"
-    :model-value="true"
-    :title="d ? '编辑设备' : '新增设备'"
-    width="454px"
-    align-center
-    :close-on-click-modal="false"
-    @close="ui.deviceForm = false"
-  >
-    <div class="xz-body">
-      <ElForm label-position="top">
-        <ElFormItem label="设备编号" required
-          ><ElInput v-model="form.code" :disabled="!!d" maxlength="24" placeholder="例如 XZ-2001"
-        /></ElFormItem>
-        <ElFormItem label="设备别名" required
-          ><ElInput v-model="form.alias" maxlength="30" placeholder="请输入便于识别的名称"
-        /></ElFormItem>
-        <ElFormItem label="设备 SN"
-          ><ElInput v-model.trim="form.sn" placeholder="默认使用设备编号" maxlength="64"
-        /></ElFormItem>
-        <ElFormItem label="MAC 地址"
-          ><ElInput v-model.trim="form.mac" placeholder="例如 02:00:00:00:00:01"
-        /></ElFormItem>
-        <ElFormItem v-if="!d" label="分配患者（选填）"
-          ><ElSelect v-model="form.patientId" filterable clearable placeholder="暂不分配"
-            ><ElOption
-              v-for="p in state.patients.filter((p) => !p.archived)"
-              :key="p.id"
-              :value="p.id"
-              :label="p.name + ' · ' + p.code"
-              :disabled="linked(p.id).some((v) => v.kind === form.kind)" /></ElSelect></ElFormItem
-        ><ElFormItem label="连接状态"
-          ><ElSwitch v-model="form.online" active-text="在线" inactive-text="离线"
-        /></ElFormItem>
-      </ElForm>
-    </div>
-    <template #footer
-      ><ElButton @click="ui.deviceForm = false">取消</ElButton
-      ><ElButton :loading="busy" type="primary" @click="submit">保存设备</ElButton></template
-    >
-  </ElDialog>
 </template>
 <script setup lang="ts">
-  import { displayLabel } from '../services'
-  import { useCare, deviceName, confirmAction } from '../model'
-  import { ElMessage } from 'element-plus'
-  const {
-    can,
-    go,
-    ui,
-    state,
-    linked,
-    device,
-    person,
-    busy,
-    save,
-    startIntake,
-    binding,
-    editDevice
-  } = useCare()
-  const d = computed(() => device(ui.deviceId))
-  const owner = computed(() => person(d.value?.patientId || 0))
-  const recent = computed(() =>
-    state.value.conversations.find(
-      (r) => r.patientId === owner.value?.id && r.deviceId === d.value?.id
-    )
-  )
-  const form = reactive({
-    kind: '音箱' as const,
-    sn: d.value?.sn || '',
-    mac: d.value?.mac || '',
-    alias: d.value?.alias || '',
-    code: d.value?.code || '',
-    online: d.value?.online || false,
-    patientId: undefined as number | undefined
-  })
-  async function operate(action: 'refreshMemory' | 'test' | 'mini' | 'upgrade' | 'clear') {
-    const v = d.value!
+  import QrcodeVue from 'qrcode.vue'
+  import { useCare, confirmAction } from '../model'
+  const { ui, state, device, person, can, busy, save, startIntake, binding, go } = useCare()
+  const detail = computed(() => device(ui.deviceId))
+  const mem = computed(() => device(ui.memoryDevice))
+  const mini = computed(() => device(ui.miniDevice))
+  function createPatient(id: number) {
+    ui.deviceDetail = false
+    startIntake(id)
+  }
+  async function forget(index: number, text: string) {
+    const id = mem.value?.id
+    if (id && (await confirmAction('清除「' + text + '」后无法恢复。', '清除单条记忆', '确认清除')))
+      await save('devices/manage', { id, action: 'forget', index, text }, '该条记忆已清除')
+  }
+  async function toggleMini() {
+    const d = mini.value
     if (
-      action === 'clear' &&
-      !(await confirmAction('仅清除当前音箱记忆，患者记忆不变。', '清除设备记忆', '确认清除'))
-    )
-      return
-    if (
-      action === 'mini' &&
-      !(await confirmAction(
-        v.mini
-          ? '解除小程序关联，设备仍属于该患者。'
-          : '请确认患者已扫码，仅关联 ' + owner.value?.name + ' 与 ' + v.code + '。',
-        v.mini ? '解除小程序绑定' : '小程序扫码绑定',
-        '确认'
+      d &&
+      (await save(
+        'devices/manage',
+        { id: d.id, action: 'mini' },
+        d.mini ? '已解除小程序绑定' : '已绑定小程序用户'
       ))
     )
-      return
-    await save('devices/manage', { id: v.id, action }, '设备操作已完成')
-  }
-  function fromDetail(target: 'edit' | 'create' | 'bind') {
-    const current = d.value
-    if (!current) return
-    ui.deviceDetail = false
-    if (target === 'edit') editDevice(current.id)
-    else if (target === 'create') startIntake(current.id)
-    else binding(current.patientId, current.patientId ? 0 : current.id)
-  }
-  async function submit() {
-    if (!form.alias.trim() || !form.code.trim()) return ElMessage.warning('请填写设备编号和别名')
-    const ok = d.value
-      ? await save('devices/update', { ...form, id: d.value.id }, '设备状态已更新')
-      : await save(
-          'devices/save',
-          { ...form, code: form.code.trim().toUpperCase() },
-          form.patientId ? '设备已分配' : '设备已加入待分配列表'
-        )
-    if (ok) ui.deviceForm = false
+      ui.miniDevice = 0
   }
 </script>
+<style scoped>
+  .qr {
+    display: flex;
+    justify-content: center;
+    background: white;
+    width: 184px;
+    padding: 12px;
+    margin: 16px auto;
+  }
+</style>

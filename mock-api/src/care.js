@@ -2,7 +2,6 @@ import {
   initFlow,
   note,
   recordRx,
-  pending,
   medKey,
   followUps,
   unverified,
@@ -89,6 +88,7 @@ function schedule(c, date) {
     const person = find(c.patients, plan.patientId)
     const sync = planSync(c, plan)
     plan.meds.forEach((med, index) => {
+      if (med.startDate && date < med.startDate) return
       for (const time of med.times) {
         const id = [date, plan.id, index, time].join('/')
         if (
@@ -142,6 +142,7 @@ function seedHistory(c) {
       const person = find(c.patients, plan.patientId)
       const d = find(c.devices, person.primary)
       plan.meds.forEach((med, index) => {
+        if (med.startDate && date < med.startDate) return
         for (const time of med.times) {
           if (i === 0 && time > c.clock) continue
           const id = [date, plan.id, index, time].join('/')
@@ -244,15 +245,14 @@ function snapshot(c, date, access) {
       .filter(
         (t) =>
           ['待核实', '待跟进', '未服用'].includes(t.status) ||
-          (['无设备', '待同步', '同步失败', '下发中', '等待回执'].includes(t.delivery) &&
-            t.status === '待提醒')
+          (['无设备', '待同步', '同步失败'].includes(t.delivery) && t.status === '待提醒')
       )
       .map((t) => t.patientId)
   )
   return {
     patients: patients
       .filter((p) => !p.deleted)
-      .map((p) => ({ ...p, week: summarize(p.id), risk: alarms.has(p.id) })),
+      .map((p) => ({ ...p, week: summarize(p.id), risk: !p.archived && alarms.has(p.id) })),
     devices,
     staff,
     routine,
@@ -400,7 +400,7 @@ function patientWrite(c, b, isNew) {
       age <= 120,
     '请补全患者姓名、性别与年龄'
   )
-  check(/^1\d{10}$/.test(phone), '请输入 11 位模拟手机号')
+  check(/^1\d{10}$/.test(phone), '请输入 11 位手机号')
   check(
     [rx, contact, allergy, history, past, diagnosis, document].every(
       (x) => typeof x === 'string' && x.length <= 200
@@ -417,10 +417,10 @@ function patientWrite(c, b, isNew) {
       family.every(
         (f) => validText(f.name, 24) && validText(f.relation, 12) && /^1\d{10}$/.test(f.phone)
       ),
-    '请填写家属姓名、关系和 11 位模拟手机号'
+    '请填写联系人姓名、关系和 11 位手机号'
   )
   check(!family.length || family.filter((f) => f.primary).length === 1, '请选择一名主要联系人')
-  check(new Set(family.map((f) => f.phone)).size === family.length, '家属手机号不能重复')
+  check(new Set(family.map((f) => f.phone)).size === family.length, '联系人手机号不能重复')
   const id = isNew ? c.nextPatient++ : old.id
   check(
     !c.patients.some(
@@ -572,16 +572,8 @@ function saveIntake(c, b) {
   }
   if (plan) {
     check(
-      Array.isArray(plan.meds) &&
-        plan.meds.every(
-          (m) =>
-            m &&
-            Number.parseFloat(m.dose) > 0 &&
-            (!evidence ||
-              !evidence.original.some((item) => item.name === m.name) ||
-              m.confirmed === true)
-        ),
-      '请逐项确认识别药品的剂量与提醒安排'
+      Array.isArray(plan.meds) && plan.meds.every((m) => m && Number.parseFloat(m.dose) > 0),
+      '请补全药品与单次剂量'
     )
     changePlan(
       c,
@@ -653,26 +645,10 @@ function patientAction(c, b) {
     return p.id
   }
   if (b.action === 'archive') {
+    check(!p.primary, '请先解除患者的音箱绑定')
     check(
-      !p.primary &&
-        !c.plans.some((v) => v.patientId === p.id && v.end >= c.today) &&
-        !c.drafts.some((v) => v.patientId === p.id),
-      '请先处理未结束计划、草稿和已绑设备'
-    )
-    check(
-      !c.health.some((v) => v.patientId === p.id && v.status === '待响应') &&
-        !c.messages.some(
-          (v) =>
-            v.patientId === p.id && !v.closed && ['推送失败', '待推送', '预约中'].includes(v.status)
-        ) &&
-        !c.conversations.some((v) => v.patientId === p.id && v.status === '待跟进') &&
-        !c.shortages.some((v) => v.patientId === p.id && v.status !== '已处理') &&
-        !Object.values(c.history).some(
-          (t) =>
-            t.patientId === p.id &&
-            (pending(c.overrides[t.id]?.status || t.status) || c.overrides[t.id]?.followOpen)
-        ),
-      '请先处理待办'
+      !c.plans.some((v) => v.patientId === p.id && v.end >= c.today),
+      '请先在整体方案中停止提醒'
     )
     p.archived = true
   } else if (b.action === 'memory') {
@@ -750,8 +726,17 @@ function normalizeMed(m, routine) {
   const times = slots.map((s) => s.time)
   check(new Set(times).size === times.length, '同药提醒时间不能重复')
   check(m.remaining == null || (Number.isFinite(m.remaining) && m.remaining >= 0), '余量无效')
-  check(m.confirmed !== false, '请逐项确认识别结果')
+  check(slots.length <= 4, '每日提醒次数应为 1 至 4 次')
+  if (m.startDate) check(dayOk(m.startDate), '请检查药品开始日期')
+  if (m.quantity != null)
+    check(
+      Number.isFinite(m.quantity) && m.quantity > 0 && validText(m.quantityUnit, 12),
+      '请检查药品数量及单位'
+    )
   return {
+    startDate: m.startDate,
+    quantity: m.quantity ?? null,
+    quantityUnit: m.quantityUnit || '盒',
     name: m.name.trim(),
     dose: m.dose.trim(),
     guide: slots[0].guide,
@@ -784,6 +769,10 @@ function changePlan(c, b, edit) {
   const routine = b.routine || patient.routine
   validateRoutine(routine)
   const medicines = meds.map((m) => normalizeMed(m, routine))
+  for (const med of medicines) {
+    if (!med.startDate) med.startDate = start
+    check(med.startDate <= end, '药品开始日期不能晚于方案结束日期')
+  }
   const keys = medicines.flatMap((m) => m.times.map((t) => m.name + '@' + t))
   check(new Set(keys).size === keys.length, '同一药品在同一时间只能安排一次')
   const old = edit ? find(c.plans, b.id) : undefined
@@ -843,6 +832,7 @@ function changePlan(c, b, edit) {
       count +
       m.times.filter(
         (t) =>
+          m.startDate <= start &&
           !created.suppressed.includes(i + '/' + t) &&
           (t > created.cutoff || c.overrides[[start, created.id, i, t].join('/')])
       ).length,
@@ -931,6 +921,7 @@ function taskWrite(c, b) {
   check(dayOk(date), '无效日期')
   const rows = schedule(c, date)
   const target = find(rows, id)
+  if (b.patientId != null) check(b.patientId === target.patientId, '提醒不属于当前患者')
   const patch = c.overrides[id] || {}
   const at = formatDateTime()
   const record = (status, note) => {
@@ -1014,7 +1005,7 @@ function taskWrite(c, b) {
         timeOk(b.time) &&
           validText(b.dose, 30) &&
           (date > c.today || (date === c.today && b.time > c.clock)),
-        '提醒时间须晚于演示时间，且需填写剂量'
+        '提醒时间须晚于当前时间，且需填写剂量'
       )
       check(
         !rows.some(
@@ -1124,7 +1115,7 @@ function deviceAction(c, b) {
     logDevice(d, d.patientId, d.mini ? '扫码绑定小程序' : '解除小程序绑定')
   } else if (b.action === 'test') {
     check(d.online, '请先恢复设备连接')
-    d.lastAction = '模拟连通测试通过 · ' + formatDateTime()
+    d.lastAction = '连通测试通过 · ' + formatDateTime()
   } else if (b.action === 'upgrade') {
     check(d.online, '请先恢复设备连接')
     const version = '2.4.0'
@@ -1132,8 +1123,14 @@ function deviceAction(c, b) {
     d.version = version
     d.lastAction = '模拟升级成功 · ' + formatDateTime()
   } else if (b.action === 'refreshMemory') {
-    check(d.kind === '音箱' && d.patientId && d.online, '请检查音箱绑定和在线状态')
+    check(d.kind === '音箱', '请检查设备')
     d.memoryRead = formatDateTime()
+  } else if (b.action === 'forget') {
+    check(
+      Number.isInteger(b.index) && typeof b.text === 'string' && d.memories[b.index] === b.text,
+      '记忆已变化，请重新查看'
+    )
+    d.memories.splice(b.index, 1)
   } else if (b.action === 'clear') {
     check(d.kind === '音箱' && d.patientId, '请检查设备')
     d.memories = []
@@ -1163,8 +1160,9 @@ function list(c, section, q, access) {
       (p) =>
         search(p) &&
         (!q.focus || p.focus) &&
-        (!q.risk || p.risk) &&
+        (!q.risk || (p.risk && !p.archived)) &&
         (!q.family || q.family === (p.family.some((f) => f.bound) ? '已绑定' : '未绑定')) &&
+        (!q.management || q.management === (p.archived ? '已归档' : p.focus ? '关注' : '正常')) &&
         (!q.archive || q.archive === (p.archived ? '已归档' : '管理中')) &&
         status(p.primary ? '已绑定' : '未绑定') &&
         (!q.online || byPatient(p.id).some((d) => q.online === (d.online ? '在线' : '离线')))
@@ -1186,6 +1184,8 @@ function list(c, section, q, access) {
         match(q.keyword, d.code, d.sn, d.mac, d.alias, person(d.patientId)?.name) &&
         (!q.kind || q.kind === d.kind) &&
         status(d.online ? '在线' : '离线') &&
+        (!q.mini || q.mini === (d.mini ? '已绑定' : '未绑定')) &&
+        (!q.category || q.category === (!d.patientId ? '待分配' : d.online ? '在线' : '离线')) &&
         (!q.bound || q.bound === (d.patientId ? '已绑定' : '待分配'))
     )
   } else if (section === 'tasks') {
@@ -1433,6 +1433,8 @@ export function registerCare(app, state) {
       handle((req) => {
         const b = { ...req.body, actor: req.careActor || '系统管理员' }
         check(b.revision === state.care.revision, '数据已变化，请刷新后再操作')
+        if (req.carePreview && path === 'tasks/update')
+          check(b.date === state.care.today, '仅可保存今日调整')
         allowWrite(state.care, req, path, b)
         const c = structuredClone(state.care)
         c.operator = b.actor

@@ -1,26 +1,18 @@
 <template>
-  <CareFrame :hide-title="!id" :title="id ? '患者详情' : '患者档案'">
+  <CareFrame :hide-title="!id" :title="id ? '患者详情' : '患者管理'">
     <PatientProfile v-if="id" :id="id" :key="id" />
     <div v-show="!id" class="patient-list">
       <CareGrid
         section="patients"
         :hidden="!!id"
-        :more-count="extra.filter((f) => filters[f.key]).length"
         :filters="filters"
-        hint="姓名、手机号、患者/处方/设备编号"
+        hint="姓名、手机号、处方或设备编号"
         label="患者列表"
         unit="位"
         @reset="setFilter()"
       >
         <template #filter>
-          <ElFormItem v-for="f in options.slice(0, 2)" :key="f.key" :label="f.name">
-            <ElSelect v-model="filters[f.key]" placeholder="全部" clearable>
-              <ElOption v-for="o in f.choices" :key="o" :value="o" />
-            </ElSelect>
-          </ElFormItem>
-        </template>
-        <template v-if="extra.length" #more>
-          <ElFormItem v-for="f in extra" :key="f.key" :label="f.name">
+          <ElFormItem v-for="f in options" :key="f.key" :label="f.name">
             <ElSelect v-model="filters[f.key]" placeholder="全部" clearable>
               <ElOption v-for="o in f.choices" :key="o" :value="o" />
             </ElSelect>
@@ -41,12 +33,11 @@
           <ElButton v-permission="'care:manage'" type="primary" :icon="Plus" @click="startIntake()"
             >新增患者</ElButton
           >
-          <ElButton @click="ui.importType = '患者'">批量导入</ElButton>
         </template>
         <ElTableColumn label="患者信息" :min-width="columnWidth(172, 152, 146)" fixed="left">
           <template #default="{ row }">
             <div class="patient-identity">
-              <PersonLabel :id="row.id" hide-detail />
+              <PersonLabel :id="row.id" :detail="row.rx" :hide-detail="!row.rx" />
               <span v-if="row.archived" class="xz-muted">已归档</span>
             </div>
           </template>
@@ -79,29 +70,59 @@
             <span v-else class="xz-muted">—</span>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="服药情况" :min-width="columnWidth(122, 101, 100)"
-          ><template #default="{ row }">
-            <span v-if="tasksFor(row.id).length"
-              >{{ tasksFor(row.id).filter((t) => t.status === '已服用').length }} /
-              {{ tasksFor(row.id).length }} 已服用</span
-            ><span v-else>暂无任务</span>
-            <small v-if="person(row.id)">近 7 天 {{ currentRatio(person(row.id)!) }}</small>
-          </template></ElTableColumn
+        <ElTableColumn
+          v-if="can(803)"
+          label="近 7 天依从率"
+          :min-width="columnWidth(124, 110, 100)"
         >
+          <template #default="{ row }"
+            ><b>{{ currentRatio(row) }}</b></template
+          >
+        </ElTableColumn>
         <ElTableColumn prop="pharmacist" label="管理药师" :min-width="columnWidth(94, 80, 74)" />
-        <ElTableColumn label="操作" fixed="right" :width="columnWidth(192, 176, 164)"
-          ><template #default="{ row }">
-            <ElButton link type="primary" @click="profile(row.id)">详情</ElButton>
-            <template v-if="!row.archived">
-              <ElButton v-if="can(805)" link type="primary" @click="binding(row.id)">{{
-                row.primary ? '管理设备' : '绑定设备'
-              }}</ElButton>
-              <ElButton v-if="can(803)" link type="primary" @click="patientPlan(row.id).open()">{{
-                patientPlan(row.id).label
-              }}</ElButton>
-            </template>
-          </template></ElTableColumn
-        >
+        <ElTableColumn label="操作" fixed="right" :width="columnWidth(224, 202, 187)">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <ElButton link type="primary" @click="profile(row.id)">详情</ElButton>
+              <ElButton
+                v-if="!row.archived && can(803)"
+                link
+                type="primary"
+                @click="patientPlan(row.id).open()"
+                >提醒方案</ElButton
+              >
+              <ElDropdown trigger="click" placement="bottom-end">
+                <ElButton link type="primary">更多⌄</ElButton>
+                <template #dropdown
+                  ><ElDropdownMenu>
+                    <template v-if="!row.archived">
+                      <ElDropdownItem @click="editPatient(row.id)">编辑档案</ElDropdownItem>
+                      <ElDropdownItem v-if="can(805)" @click="binding(row.id)">{{
+                        row.primary ? '管理绑定设备' : '绑定设备'
+                      }}</ElDropdownItem>
+                      <ElDropdownItem
+                        v-if="can(805) && primary(row.id) && !primary(row.id)?.mini"
+                        @click="ui.miniDevice = row.primary"
+                        >扫码绑定小程序用户</ElDropdownItem
+                      >
+                      <ElDropdownItem divided @click="managePatient(row, 'archive')"
+                        >归档患者</ElDropdownItem
+                      >
+                    </template>
+                    <template v-else>
+                      <ElDropdownItem @click="managePatient(row, 'restore')"
+                        >恢复管理</ElDropdownItem
+                      >
+                      <ElDropdownItem divided @click="managePatient(row, 'remove')"
+                        >删除档案</ElDropdownItem
+                      >
+                    </template>
+                  </ElDropdownMenu></template
+                >
+              </ElDropdown>
+            </div>
+          </template>
+        </ElTableColumn>
       </CareGrid>
     </div>
   </CareFrame>
@@ -128,9 +149,10 @@
     restored,
     can,
     profile,
-    person,
+    primary,
+    editPatient,
+    managePatient,
     ui,
-    tasksFor,
     binding
   } = useCarePage()
   const route = useRoute()
@@ -140,7 +162,7 @@
     online: '',
     focus: '',
     archive: String(route.query.archive || ''),
-    family: '',
+    management: '',
     risk: String(route.query.risk || '')
   })
   if (restored) Object.assign(filters, restored.filters)
@@ -152,13 +174,12 @@
     () =>
       [
         ...(can(805) ? deviceFilters : []),
-        { key: 'archive', name: '管理状态', choices: ['管理中', '已归档'] },
-        { key: 'family', name: '家属绑定', choices: ['已绑定', '未绑定'] }
+        { key: 'management', name: '患者状态', choices: ['正常', '关注', '已归档'] }
       ] as const
   )
-  const extra = computed(() => options.value.slice(2))
+
   function setFilter(status = '', focus = '', risk = '', archive = '') {
-    Object.assign(filters, { status, focus, risk, archive, online: '', family: '' })
+    Object.assign(filters, { status, focus, risk, archive, online: '', management: '' })
   }
   const summaries = computed(() => {
     const people = state.value.patients.filter((p) => matchesPatient(state.value, p, grid.keyword))
@@ -189,12 +210,16 @@
         selected: !!filters.focus,
         action: () => setFilter('', '1')
       },
-      {
-        title: '存在异常',
-        count: people.filter((p) => p.risk).length,
-        selected: !!filters.risk,
-        action: () => setFilter('', '', '1')
-      },
+      ...(can(803)
+        ? [
+            {
+              title: '存在异常',
+              count: people.filter((p) => p.risk).length,
+              selected: !!filters.risk,
+              action: () => setFilter('', '', '1')
+            }
+          ]
+        : []),
       ...(can(805) ? deviceSummaries : []),
       {
         title: '已归档',
@@ -207,6 +232,21 @@
   const activeTab = computed(() => summaries.value.find((v) => v.selected))
 </script>
 <style scoped>
+  .row-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .row-actions :deep(.el-button + .el-button) {
+    margin-left: 0 !important;
+  }
+  .patient-list :deep(.xz-person small) {
+    display: block !important;
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .patient-identity {
     display: flex;
     align-items: center;

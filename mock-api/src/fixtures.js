@@ -5,8 +5,7 @@ import { careMenus, createCareState } from './care-data.js'
 const createdAt = '2026-01-01 00:00:00'
 
 const baseMenus = [
-  ...careMenus,
-  [1, 0, '仪表盘', 'Dashboard', 1, '/dashboard', '', 'ri:pie-chart-line'],
+  [1, 0, '仪表盘', 'Dashboard', 1, '/dashboard', '', 'ri:pie-chart-line', { sort: 320 }],
   [2, 1, '工作台', 'Console', 2, 'console', '/dashboard/console', 'ri:home-smile-2-line'],
   [
     21,
@@ -19,6 +18,7 @@ const baseMenus = [
     'ri:user-2-line',
     { is_hidden: 1 }
   ],
+  ...careMenus,
   [3, 0, '系统管理', 'System', 1, '/system', '', 'ri:user-3-line'],
   [4, 3, '用户管理', 'User', 2, 'user', '/system/user', 'ri:user-line'],
   [5, 3, '部门管理', 'Dept', 2, 'dept', '/system/dept', 'ri:node-tree'],

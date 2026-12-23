@@ -31,15 +31,11 @@
       </div>
       <slot />
       <RoutineDialog v-if="ui.routineId" />
-      <ImportDialog v-if="ui.importType" />
       <PatientDrawer v-if="ui.drawer" />
       <PatientEdit v-if="ui.editing" />
       <PatientIntake v-if="ui.intake" />
       <BindingDialog v-if="ui.bind" />
-      <DeviceDialogs v-if="ui.deviceForm || ui.deviceDetail" />
-      <PlanEdit v-if="ui.plan" />
-      <TaskDialog v-if="ui.taskType" />
-      <ServiceDialog v-if="ui.service" :key="ui.service + ui.itemId" />
+      <DeviceDialogs v-if="ui.deviceDetail || ui.miniDevice || ui.memoryDevice" />
     </template>
   </div>
 </template>
@@ -47,15 +43,11 @@
   import { useCare, displayDay } from '../model'
   import DetailHeading from './DetailHeading.vue'
   import RoutineDialog from './RoutineDialog.vue'
-  import ImportDialog from './ImportDialog.vue'
   import PatientDrawer from './PatientDrawer.vue'
   import PatientEdit from './PatientEdit.vue'
   import PatientIntake from './PatientIntake.vue'
   import BindingDialog from './BindingDialog.vue'
   import DeviceDialogs from './DeviceDialogs.vue'
-  import PlanEdit from './PlanEdit.vue'
-  import TaskDialog from './TaskDialog.vue'
-  import ServiceDialog from './ServiceDialog.vue'
   defineProps<{ title: string; hideTitle?: boolean }>()
   const { backTitle, back, ui, state, error, loading, refresh } = useCare()
 </script>

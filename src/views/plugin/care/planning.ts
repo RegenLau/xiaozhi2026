@@ -3,6 +3,7 @@ export type Entry = Medicine & { amount: number | undefined; unit: string; slots
 export function entry(m: Medicine): Entry {
   return {
     ...m,
+    quantityUnit: m.quantityUnit || '盒',
     stockUnit: m.stockUnit || m.unit || '片',
     amount: parseFloat(m.dose) || undefined,
     unit: m.unit || m.dose.replace(/^[\d.]+\s*/, '') || '片',
@@ -11,9 +12,13 @@ export function entry(m: Medicine): Entry {
       : m.times.map((time) => ({ time, anchor: -1, guide: m.guide, offset: 0 }))
   }
 }
+export function prescriptionEntries(meds: Medicine[], startDate: string): Entry[] {
+  return meds.map((m) => ({ ...entry(m), startDate }))
+}
 export function productEntry(p: Product, routine: string[]): Entry {
   return {
     ...p,
+    quantityUnit: '盒',
     stockUnit: p.unit,
     guide: '遵医嘱',
     times: [routine[0]],
@@ -31,7 +36,9 @@ export function normalize(m: Entry): Medicine {
     maker: m.maker || '',
     stockUnit: m.stockUnit,
     remaining: m.remaining ?? null,
-    confirmed: m.confirmed,
+    startDate: m.startDate,
+    quantity: m.quantity,
+    quantityUnit: m.quantityUnit,
     dose: (m.amount || '') + ' ' + m.unit,
     unit: m.unit,
     slots,

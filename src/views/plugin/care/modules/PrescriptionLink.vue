@@ -41,17 +41,6 @@
           [m.name, m.spec, m.dose, m.times.join('、')].filter(Boolean).join(' · ')
         }}</p>
       </template>
-      <template v-if="linked.length">
-        <h3 class="xz-label">关联计划</h3>
-        <div v-for="v in linked" :key="v.id" class="xz-record">
-          <b>{{ v.title }}</b> · 第 {{ v.version }} 版
-          <small>{{
-            v.effectiveEnd && v.effectiveEnd < v.start
-              ? '生效前撤销'
-              : v.start + ' 至 ' + (v.effectiveEnd || v.end)
-          }}</small>
-        </div>
-      </template>
     </div>
   </ElDialog>
 </template>
@@ -60,25 +49,12 @@
   import { useCare } from '../model'
   import type { Plan } from '../api'
   const props = defineProps<{ id: number; number?: string; plan?: Plan }>()
-  const { state, can } = useCare()
+  const { state } = useCare()
   const open = ref(false)
   const record = computed(() =>
     state.value.prescriptions.find((r) => r.patientId === props.id && r.number === props.number)
   )
-  const linked = computed(() => {
-    if (!props.number) return props.plan ? [props.plan] : []
-    const plans = [...state.value.versions, ...state.value.plans].filter(
-      (v) => v.patientId === props.id && v.rx === props.number
-    )
-    return plans.filter((v, i) => plans.findIndex((x) => x.id === v.id) === i)
-  })
-  const evidence = computed(() =>
-    can(803)
-      ? record.value?.evidence ||
-        props.plan?.evidence ||
-        linked.value.find((v) => v.evidence)?.evidence
-      : undefined
-  )
+  const evidence = computed(() => record.value?.evidence || props.plan?.evidence)
 </script>
 <style scoped>
   .prescription-image {

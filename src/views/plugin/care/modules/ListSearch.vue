@@ -118,6 +118,21 @@
       grid-template-columns: 1.2fr 1fr 1fr max-content;
     }
   }
+  @container list-search (min-width: 1030px) {
+    .search-form:has(> .el-form-item:nth-child(4)) {
+      grid-template-columns: minmax(289px, 1.65fr) repeat(3, minmax(146px, 1fr)) max-content;
+      column-gap: clamp(12px, 1.35cqi, 24px);
+    }
+  }
+  @container list-search (min-width: 736px) and (max-width: 1029px) {
+    .search-form:has(> .el-form-item:nth-child(4)) {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) max-content;
+      column-gap: 12px;
+      > :first-child {
+        grid-column: 1 / -1;
+      }
+    }
+  }
   @container list-search (max-width: 735px) {
     .search-form,
     .search-form:has(> .el-form-item:nth-child(3)) {

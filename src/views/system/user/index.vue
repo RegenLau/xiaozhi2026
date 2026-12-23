@@ -89,11 +89,6 @@
                   />
                   <template #dropdown>
                     <ElDropdownMenu>
-                      <ElDropdownItem
-                        v-if="row.role_ids?.includes(801) && checkAuth('core:user:update')"
-                        @click="handover(row)"
-                        >转交业务</ElDropdownItem
-                      >
                       <ElDropdownItem>
                         <div
                           class="flex-c gap-2"
@@ -133,22 +128,6 @@
         </ElCard>
       </div>
     </div>
-    <ElDialog v-model="transferOpen" title="转交药师业务" width="490px">
-      <p class="mb-4"
-        >将
-        {{ sender?.realname }}
-        管理的患者、待回访、处理中缺药和未发站内消息转交给所选药师。保留原始服务记录。</p
-      >
-      <ElSelect v-model="receiver" filterable placeholder="选择接收药师"
-        ><ElOption v-for="u in staff" :value="u.realname" :key="u.id"
-      /></ElSelect>
-      <template #footer
-        ><ElButton @click="transferOpen = false">取消</ElButton
-        ><ElButton type="primary" :disabled="!receiver" :loading="sending" @click="transfer"
-          >确认转交</ElButton
-        ></template
-      >
-    </ElDialog>
     <!-- 表单弹窗 -->
     <EditDialog
       v-model="dialogVisible"
@@ -167,7 +146,6 @@
 </template>
 
 <script setup lang="ts">
-  import { checkAuth } from '@/utils/tool'
   import { useTable } from '@/hooks/core/useTable'
   import { useSaiAdmin } from '@/composables/useSaiAdmin'
   import { useUserStore } from '@/store/modules/user'
@@ -179,30 +157,6 @@
   import api from '@/api/system/user'
   import deptApi from '@/api/system/dept'
 
-  const transferOpen = ref(false),
-    receiver = ref(''),
-    sending = ref(false)
-  const sender = ref<{ id: number; realname: string }>(),
-    staff = ref<{ id: number; realname: string }[]>([])
-  async function handover(row: { id: number; realname: string }) {
-    sender.value = row
-    receiver.value = ''
-    staff.value = (await api.staff()).filter(
-      (u) => u.id !== row.id && u.role_ids.includes(801) && u.status === 1
-    )
-    transferOpen.value = true
-  }
-  async function transfer() {
-    if (!sender.value || sending.value) return
-    sending.value = true
-    try {
-      await api.transfer(sender.value.id, receiver.value)
-      transferOpen.value = false
-      ElMessage.success('业务已转交')
-    } finally {
-      sending.value = false
-    }
-  }
   const userStore = useUserStore()
 
   const departmentTree = useTemplateRef('departmentTree')

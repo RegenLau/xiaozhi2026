@@ -16,33 +16,7 @@
         </div>
         <small>也可拖拽 JPG、PNG 或 WebP 图片到这里，最大 5 MB</small>
       </div>
-      <div class="intake-options">
-        <h3>示例处方</h3>
-        <button class="demo-rx" @click="sample(false)" :disabled="reading">
-          <ElIcon><Document /></ElIcon>
-          <span
-            ><b>使用示例处方</b
-            ><small>{{
-              target ? '带入当前患者的复诊资料' : '自动填入患者资料和两种药品'
-            }}</small></span
-          >
-          <ElIcon><ArrowRight /></ElIcon>
-        </button>
-        <button
-          v-if="!target && returning"
-          class="demo-rx"
-          @click="sample(true)"
-          :disabled="reading"
-        >
-          <ElIcon><User /></ElIcon><span><b>复诊处方</b><small>确认并关联已有患者档案</small></span
-          ><ElIcon><ArrowRight /></ElIcon>
-        </button>
-        <div class="xz-callout mt-4">
-          <b>隐私提示</b>
-          <p>请勿拍摄或上传真实患者资料。识别结果使用预设样例。</p>
-          <p>保存后缩略图仅存于本机，取消建档不留存。</p>
-        </div>
-      </div>
+      <small class="xz-muted">请使用虚构的处方资料，保存时仅在本机保留缩略图。</small>
     </div>
     <div v-else class="rx-start with-image">
       <div>
@@ -109,7 +83,7 @@
           ><b>{{ m.name }}</b> {{ m.spec }}
           <small>{{ m.dose }} · 每日 {{ m.times.length }} 次 · {{ m.times.join('、') }}</small></div
         >
-        <small>下一步确认患者资料，药品用法与提醒时间可在用药方案中调整。</small>
+        <small>已带入患者资料和药品信息，后续步骤可修改。</small>
       </div>
     </div>
     <ElAlert v-if="error" class="mt-3" type="warning" :title="error" @close="error = ''" />
@@ -124,9 +98,9 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { Camera, Upload, User, Document, ArrowRight } from '@element-plus/icons-vue'
+  import { Camera, Upload } from '@element-plus/icons-vue'
   import { recognizeIntake, type IntakeRecognition, type RxDetails } from '../api'
-  import { useCare, maskPhone } from '../model'
+  import { maskPhone } from '../model'
   import { loadPrescriptionImage } from '../prescriptionImage'
   import PrescriptionCamera from './PrescriptionCamera.vue'
   const props = defineProps<{ preview?: IntakeRecognition & { image?: string }; target: number }>()
@@ -136,20 +110,10 @@
   }>()
   const details = defineModel<RxDetails>('details', { required: true })
   const reading = defineModel<boolean>('reading', { required: true })
-  const { state, ui } = useCare()
+
   const file = ref<HTMLInputElement>(),
     camera = ref(false),
     error = ref('')
-  const returning = computed(() => {
-    const kind = state.value.devices.find((d) => d.id === ui.intake?.deviceId)?.kind
-    return (
-      state.value.patients.find(
-        (p) =>
-          !p.archived &&
-          !state.value.devices.some((d) => d.patientId === p.id && (kind ? d.kind === kind : true))
-      ) || state.value.patients.find((p) => !p.archived)
-    )
-  })
   function upload() {
     file.value?.click()
   }
@@ -165,10 +129,7 @@
   function photo(image: string) {
     void recognize('拍摄处方', image)
   }
-  function sample(existing: boolean) {
-    void recognize('示例处方', undefined, existing ? returning.value?.id : undefined)
-  }
-  async function recognize(source: string, raw?: string | File, id?: number) {
+  async function recognize(source: string, raw: string | File) {
     if (reading.value) return
     error.value = ''
     if (
@@ -189,7 +150,7 @@
       const result = await recognizeIntake({
         type: image ? 'image/jpeg' : undefined,
         example: !image,
-        patientId: props.target || id
+        patientId: props.target || undefined
       })
       emit('read', { ...result, image, source })
     } catch {
@@ -201,6 +162,13 @@
   }
 </script>
 <style scoped>
+  .rx-start:not(.with-image) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+    gap: 10px;
+  }
   .rx-start {
     display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);

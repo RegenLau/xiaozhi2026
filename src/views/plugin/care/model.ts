@@ -53,14 +53,10 @@ export async function confirmAction(msg: string, title: string, button = '确认
   }
 }
 const destinations: Record<string, string> = {
-  workbench: '工作台',
-  tasks: '服药任务',
-  patients: '患者档案',
-  plans: '用药计划',
-  health: '慢病指标',
-  shortages: '缺药上报',
+  'dashboard/console': '工作台',
+  patients: '患者管理',
+  plans: '提醒方案',
   devices: '设备管理',
-  messages: '提醒消息',
   conversations: '对话记录'
 }
 type Origin = {
@@ -137,6 +133,8 @@ export function useCarePage() {
     })
   }
   const ui = reactive({
+    miniDevice: 0,
+    memoryDevice: 0,
     stockId: 0,
     medKey: '',
     stockPlan: 0,
@@ -262,15 +260,13 @@ export function useCarePage() {
     Object.assign(ui, { single, plan: true, draftId, planId: plan?.id || 0, planPatient: id })
   }
   function patientPlan(id: number) {
-    const plan = schedules(id)[0]
-    const draft = plan ? undefined : state.value.drafts.find((d) => d.patientId === id)
     return {
-      label: plan ? '调整计划' : draft ? '继续草稿' : '创建计划',
-      open: () => planFor(id, plan, draft?.id)
+      label: '提醒方案',
+      open: () => go('plans', { patientId: id, mode: 'plan' })
     }
   }
   function go(path: string, query: Record<string, string | number> = {}) {
-    if (path === 'conversations' || path === 'messages') {
+    if (path !== route.path.slice(1)) {
       ui.drawer = false
       ui.deviceDetail = false
       ui.service = ''
@@ -279,7 +275,7 @@ export function useCarePage() {
     if (trail.size > 60) trail.delete(trail.keys().next().value!)
     const url = router.resolve({
       path: route.path,
-      query: { ...route.query, ...(route.path === '/tasks' ? { date: state.value.date } : {}) }
+      query: { ...route.query, ...(route.path === '/plans' ? { date: state.value.date } : {}) }
     }).fullPath
     trail.set(key, {
       url,
@@ -348,7 +344,38 @@ export function useCarePage() {
   function relatedTask(id: string) {
     return go('tasks', { date: id.slice(0, 10), taskId: id })
   }
+  async function managePatient(p: Person, action: 'archive' | 'restore' | 'remove') {
+    const title = { archive: '归档患者', restore: '恢复管理', remove: '删除档案' }[action]
+    if (action === 'archive' && (p.primary || schedules(p.id).length)) {
+      ElMessage.warning(
+        '请先' +
+          [schedules(p.id).length ? '在整体方案中停止提醒' : '', p.primary ? '解绑音箱' : '']
+            .filter(Boolean)
+            .join('、')
+      )
+      return
+    }
+    if (
+      action !== 'restore' &&
+      !(await confirmAction(
+        p.name +
+          (action === 'archive'
+            ? '将归档，仍可从已归档列表查看。'
+            : '的档案将被永久删除，只能删除没有业务记录的档案。'),
+        title,
+        title
+      ))
+    )
+      return
+    if (
+      (await save('patients/manage', { action, id: p.id }, title + '成功')) &&
+      action === 'remove' &&
+      route.query.profile
+    )
+      back()
+  }
   const api = {
+    managePatient,
     back,
     backTitle,
     grid,
@@ -435,3 +462,19 @@ export function plannedCount(p: Plan) {
       ).length
   )
 }
+
+export const reminderStatus = (t: Task) => {
+  if (t.status === '待提醒') return '待执行'
+  if (t.status === '已服用') return '已完成'
+  if (t.status === '待核实' || t.status === '待跟进') return '未打卡'
+  return t.status
+}
+export const reminderTone = (t: Task) =>
+  t.status === '已服用'
+    ? 'green'
+    : t.status === '待提醒'
+      ? 'blue'
+      : t.status === '未服用'
+        ? 'red'
+        : 'orange'
+export const deviceCategory = (d: Device) => (!d.patientId ? '待分配' : d.online ? '在线' : '离线')

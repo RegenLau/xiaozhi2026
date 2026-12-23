@@ -1,374 +1,345 @@
 <template>
-  <ElDrawer
-    :model-value="true"
-    class="xz-drawer plan-workspace"
-    :with-header="false"
-    title="用药安排"
-    size="min(1180px,97vw)"
-    @close="close"
-  >
-    <div class="xz-body desk">
-      <header class="xz-split">
-        <DetailHeading title="患者用药安排" level="h2" back-label="返回用药计划" @back="close" />
-        <ElButton text :icon="Close" aria-label="关闭用药安排" @click="close" />
-      </header>
-      <aside>
-        <div class="patients-head"
-          ><div class="xz-split"
-            ><b>选择患者</b><small>{{ people.length }} 位</small></div
-          ><ElInput
-            v-model.trim="keyword"
-            :prefix-icon="Search"
-            placeholder="姓名、处方或设备编号"
-            clearable
-        /></div>
-        <div class="people">
-          <button v-for="p in people" :key="p.id" :aria-pressed="p.id === id" @click="pick(p.id)">
-            <div class="xz-split"
-              ><b>{{ p.name }}</b
-              ><span
-                v-if="can(805)"
-                :class="[
-                  'xz-dot',
-                  p.primary ? (primary(p.id)?.online ? 'green' : 'orange') : 'gray'
-                ]"
-                >{{ p.primary ? (primary(p.id)?.online ? '在线' : '离线') : '未绑定' }}</span
-              ></div
-            >
-            <small
-              >{{ p.code
-              }}<template v-if="can(802)"> · {{ p.gender }} {{ p.age }} 岁</template></small
-            >
-            <div class="xz-split" v-if="can(804)"
-              ><span
-                >{{ state.date === state.today ? '今日' : state.date.slice(5) }}
-                {{ tasksFor(p.id).length }} 条任务</span
-              ><span v-if="attention(p.id)" class="attention">{{ attention(p.id) }} 条待处理</span
-              ><span v-else>{{ schedules(p.id)[0]?.title || '无有效计划' }}</span></div
-            >
-          </button>
-          <ElEmpty v-if="!people.length" :image-size="60" description="没有匹配的患者" />
-        </div>
-      </aside>
-      <main v-if="current" :key="id">
-        <div class="patient-banner">
-          <div class="xz-split">
-            <div class="xz-line"
-              ><span class="xz-avatar v1">{{ current.name[0] }}</span>
-              <div
-                ><h2
-                  >{{ current.name }}
-                  <span class="xz-muted"
-                    ><template v-if="can(802)"
-                      >{{ current.gender }} {{ current.age }} 岁 · </template
-                    >{{ current.code }}</span
-                  ></h2
-                ><small v-if="can(802)"
-                  >{{ current.diagnosis || '诊断未填写' }} ·
-                  {{ current.pharmacist || '未分配药师' }}
-                  <span v-if="current.allergy" class="xz-warn"
-                    >&emsp;过敏史 {{ current.allergy }}</span
-                  ></small
-                ></div
-              >
-            </div>
-            <div class="xz-line">
-              <ElButton v-if="can(802)" @click="showPatient(id)">患者档案</ElButton>
-              <ElButton v-if="can(805)" @click="binding(id)">{{
-                current.primary ? '管理绑定' : '绑定设备'
-              }}</ElButton>
-            </div>
-          </div>
-          <div v-if="can(805)" class="xz-split device">
-            <span
-              >提醒设备 · {{ deviceName(main) }} {{ main?.code }}
-              <span v-if="main" :class="['xz-dot', main.online ? 'green' : 'orange']">{{
-                main.online ? '在线' : '离线'
-              }}</span></span
-            >
-            <ElButton
-              v-if="active && section === 'day'"
-              link
-              :type="active.sync === '已同步' ? 'success' : 'warning'"
-              @click="section = 'plan'"
-              >{{ active.title }} · {{ active.sync }} <ElIcon><ArrowRight /></ElIcon
-            ></ElButton>
-            <span v-else-if="section === 'day'" class="xz-muted">{{
-              schedules(id).length ? '计划尚未开始' : '暂无生效计划'
-            }}</span>
-          </div>
-        </div>
-        <nav v-if="can(804)" class="xz-split">
-          <ElRadioGroup v-model="section">
-            <ElRadioButton value="plan">用药计划</ElRadioButton>
-            <ElRadioButton value="day">按日安排</ElRadioButton>
-          </ElRadioGroup>
-          <ScheduleDate v-if="section === 'day'" />
-        </nav>
-        <section v-if="section === 'day'" v-loading="loading">
-          <div class="daily-summary">
-            <button
-              v-for="k in counters"
-              :key="k.title"
-              :aria-pressed="status === k.key"
-              @click="status = k.key"
-            >
-              <small>{{ k.title }}</small
-              ><b :class="k.color">{{ k.value }}</b>
-            </button>
-            <div
-              ><small>{{ state.date === state.today ? '下次提醒' : '首个待提醒时点' }}</small
-              ><b>{{ rows.find((t) => t.status === '待提醒')?.time || '—' }}</b></div
-            >
-          </div>
-          <div class="xz-split schedule-head"
-            ><b>{{ state.date === state.today ? '今日' : displayDay(state.date) }}用药时间表</b>
-            <ElSelect
-              v-model="drug"
-              clearable
-              filterable
-              placeholder="全部药品"
-              style="width: 208px"
-              ><ElOption v-for="name in names" :key="name" :value="name"
-            /></ElSelect>
-          </div>
-          <DaySchedule v-if="rows.length" :rows="shown" />
-          <ElEmpty v-else :image-size="74" description="当天没有服药任务">
-            <ElButton
-              v-if="schedules(id).length || drafts"
-              type="primary"
-              plain
-              @click="section = 'plan'"
-              >查看用药计划</ElButton
-            >
-            <ElButton v-else type="primary" @click="planFor(id)">创建用药计划</ElButton>
-          </ElEmpty>
-          <small v-if="rows.length" class="footnote"
-            >调整或暂停仅对本次生效。修改以后的用药安排，请进入用药计划。</small
-          >
-        </section>
-        <section v-else><PlanShelf :id="id" :focus="focus" /></section>
-      </main>
+  <div class="xz-split mode">
+    <ElRadioGroup :model-value="mode" @change="changeTab"
+      ><ElRadioButton value="day">今日计划</ElRadioButton
+      ><ElRadioButton value="plan">整体方案</ElRadioButton></ElRadioGroup
+    >
+    <ScheduleDate v-if="mode === 'day'" />
+    <div class="xz-line" v-if="mode === 'plan'">
+      <ElButton v-if="can(802)" :disabled="dirty" @click="ui.routineId = patient.id"
+        >调整作息</ElButton
+      >
+      <ElButton type="primary" :disabled="!dirty || !meds.length" :loading="busy" @click="submit"
+        >保存整体方案</ElButton
+      >
     </div>
-  </ElDrawer>
+  </div>
+  <template v-if="mode === 'day'">
+    <div class="facts">
+      <div
+        ><small>待执行</small><b>{{ pending.length }}</b></div
+      >
+      <div
+        ><small>已完成</small><b>{{ done.length }}</b></div
+      >
+      <div
+        ><small>异常 / 未打卡</small><b>{{ tasks.length - pending.length - done.length }}</b></div
+      >
+      <div
+        ><small>下一提醒</small><b>{{ pending[0]?.time || '—' }}</b></div
+      >
+    </div>
+    <div class="xz-split"
+      ><h2>{{ state.date === state.today ? '今日' : state.date.slice(5) + ' ' }}提醒时间表</h2>
+      <ElSelect v-model="drug" clearable placeholder="全部用药" style="width: 180px"
+        ><ElOption v-for="d in drugs" :key="d" :value="d"
+      /></ElSelect>
+    </div>
+    <small
+      v-if="state.date === state.today && pending.length && can(805) && !speaker?.online"
+      class="xz-warn"
+      >{{ speaker ? '音箱离线，恢复连接后才能同步提醒' : '未绑定音箱，提醒暂时无法发送' }}</small
+    >
+    <small v-if="state.date !== state.today">{{
+      state.date < state.today ? '历史日期仅支持查看' : '后续安排请在整体方案中修改'
+    }}</small>
+    <template v-for="row in filtered" :key="row.id">
+      <div class="xz-record slot-row">
+        <strong>{{ row.time }}</strong>
+        <div
+          ><b>{{ row.drug }}</b
+          ><small>{{ [row.spec, row.dose, row.guide].filter(Boolean).join(' · ') }}</small></div
+        >
+        <span :class="['xz-dot', reminderTone(row)]">{{ reminderStatus(row) }}</span>
+        <ElButton
+          link
+          type="primary"
+          v-if="state.date === state.today && row.status === '待提醒'"
+          @click="edit(row)"
+          >{{ row.changed ? '已调整 · 修改' : '调整本次' }}</ElButton
+        >
+        <span v-else class="xz-muted">{{
+          row.status === '已服用' ? row.method : row.delivery === '设备离线' ? '音箱离线' : ''
+        }}</span>
+      </div>
+    </template>
+    <ElEmpty
+      v-if="!filtered.length"
+      :image-size="95"
+      :description="drug ? '没有匹配的用药提醒' : '当天暂无提醒安排'"
+    >
+      <ElButton v-if="!current" type="primary" @click="changeTab('plan')">设置整体方案</ElButton>
+    </ElEmpty>
+  </template>
+  <template v-else>
+    <div class="facts">
+      <div
+        ><small>最早开始</small><b>{{ earliest || '—' }}</b></div
+      >
+      <div
+        ><small>药品种数</small><b>{{ meds.length }}</b></div
+      >
+      <div
+        ><small>每日提醒点</small><b>{{ points }}</b></div
+      >
+      <div
+        ><small>今日已提醒</small><b>{{ reminded }} 次</b></div
+      >
+    </div>
+    <div class="xz-split overall">
+      <div class="xz-line">
+        <span v-if="current" class="xz-muted"
+          >最近调整 · {{ current.updated?.slice(0, 16) || '—' }}</span
+        >
+        <template v-else-if="prescription">
+          <span>处方 {{ prescription.number }}</span>
+          <PrescriptionLink :id="patient.id" :number="prescription.number" />
+          <ElButton v-if="!meds.length" type="primary" link @click="fillPrescription"
+            >从处方带入 {{ prescription.evidence?.original.length }} 种药品</ElButton
+          >
+        </template>
+        <span v-if="can(805) && !patient.primary" class="xz-warn"
+          >未绑定音箱，保存后暂不发送提醒</span
+        >
+      </div>
+      <ElButton v-if="current" type="danger" link :disabled="dirty" @click="stop"
+        >停止提醒</ElButton
+      >
+    </div>
+    <IntakePlan
+      :empty-text="!current && prescription ? '从上方处方带入药品，或手动添加' : undefined"
+      v-model:meds="meds"
+      v-model:plan="period"
+      :routine="patient.routine?.length ? patient.routine : current?.routine || state.routine"
+    />
+    <div class="xz-line footer" v-if="dirty">
+      <small>未保存的修改只影响当前患者的整体方案</small>
+      <ElButton @click="reset">放弃修改</ElButton>
+    </div>
+  </template>
+  <ElDialog v-model="editing" title="调整本次提醒" width="425px" align-center append-to-body>
+    <div class="xz-body">
+      <b>{{ patient.name }} · {{ draft.drug }}</b>
+      <ElForm class="mt-4" label-position="top">
+        <ElFormItem label="今日提醒时间"
+          ><ElTimePicker
+            v-model="draft.time"
+            :clearable="false"
+            value-format="HH:mm"
+            format="HH:mm"
+        /></ElFormItem>
+        <ElFormItem label="本次剂量"
+          ><ElInput v-model.trim="draft.dose" maxlength="30"
+        /></ElFormItem>
+      </ElForm>
+      <small>仅调整今天这一次，整体方案保持不变。</small>
+    </div>
+    <template #footer
+      ><ElButton @click="editing = false">取消</ElButton
+      ><ElButton type="primary" :loading="busy" @click="apply">保存今日调整</ElButton></template
+    >
+  </ElDialog>
 </template>
 <script setup lang="ts">
-  import { Search, Close, ArrowRight } from '@element-plus/icons-vue'
-  import DetailHeading from '../modules/DetailHeading.vue'
-  import { useCare, deviceName, displayDay, needsTaskAction } from '../model'
-  import DaySchedule from '../modules/DaySchedule.vue'
-  import PlanShelf from '../modules/PlanShelf.vue'
-  import { matchesPatient } from '../services'
+  import { ElMessage } from 'element-plus'
+  import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+  import { useCare, dayShift, confirmAction, reminderTone, reminderStatus } from '../model'
+  import { entry, normalize, prescriptionEntries, type Entry } from '../planning'
+  import type { Person, Task } from '../api'
   import ScheduleDate from '../modules/ScheduleDate.vue'
-  const props = defineProps<{ initial: number; target: 'day' | 'plan' | 'draft' | 'future' }>()
-  const emit = defineEmits<{ close: [] }>()
-  const {
-    state,
-    can,
-    loading,
-    refresh,
-    primary,
-    schedules,
-    tasksFor,
-    person,
-    binding,
-    planFor,
-    showPatient
-  } = useCare()
-  const id = ref(props.initial),
-    keyword = ref(''),
-    status = ref(''),
-    drug = ref('')
-  const section = ref(props.target === 'day' && can(804) ? 'day' : 'plan')
-  const focus = ref(props.target === 'day' ? 'plan' : props.target)
-  const current = computed(() => person(id.value))
-  const main = computed(() => primary(id.value))
-  const active = computed(() => schedules(id.value).find((p) => p.start <= state.value.today))
-  const drafts = computed(() => state.value.drafts.some((d) => d.patientId === id.value))
-  const people = computed(() =>
-    state.value.patients
-      .filter((p) => !p.archived && matchesPatient(state.value, p, keyword.value))
-      .sort((a, b) => Number(b.id === props.initial) - Number(a.id === props.initial))
-  )
-  const attention = (pid: number) => tasksFor(pid).filter(needsTaskAction).length
-  const rows = computed(() => tasksFor(id.value))
-  const names = computed(() => [...new Set(rows.value.map((t) => t.drug))])
-  const subset = (key: string) =>
-    rows.value.filter(
-      (t) =>
-        (!drug.value || drug.value === t.drug) &&
-        (!key || (key === '待处理' ? needsTaskAction(t) : key === t.status))
+  import IntakePlan from '../modules/IntakePlan.vue'
+  import PrescriptionLink from '../modules/PrescriptionLink.vue'
+  const props = defineProps<{ patient: Person }>()
+  const { state, ui, can, tasksFor, schedules, primary, busy, save, refresh } = useCare()
+  const speaker = computed(() => primary(props.patient.id))
+  const route = useRoute(),
+    router = useRouter()
+  const mode = computed(() => (route.query.mode === 'plan' ? 'plan' : 'day'))
+  const current = computed(() => schedules(props.patient.id)[0])
+  const prescription = computed(() =>
+    state.value.prescriptions.find(
+      (r) =>
+        r.patientId === props.patient.id &&
+        r.number === props.patient.rx &&
+        r.evidence?.original.length
     )
-  const shown = computed(() => subset(status.value))
-  const counters = computed(() =>
-    [
-      { title: '全部任务', key: '', color: '' },
-      { title: '待提醒', key: '待提醒', color: 'blue' },
-      { title: '已服用', key: '已服用', color: 'green' },
-      { title: '待核实 / 跟进', key: '待处理', color: 'orange' }
-    ].map((v) => ({ ...v, value: subset(v.key).length }))
   )
-  const pick = (value: number) => {
-    if (id.value !== value) focus.value = 'plan'
-    id.value = value
+  const drug = ref('')
+  const editing = ref(false)
+  const draft = reactive({ id: '', drug: '', time: '', dose: '' })
+  const tasks = computed(() => tasksFor(props.patient.id))
+  const drugs = computed(() => [...new Set(tasks.value.map((t) => t.drug))])
+  const filtered = computed(() => tasks.value.filter((t) => !drug.value || drug.value === t.drug))
+  const pending = computed(() => tasks.value.filter((t) => t.status === '待提醒'))
+  const done = computed(() => tasks.value.filter((t) => t.status === '已服用'))
+  const reminded = computed(
+    () => tasks.value.filter((t) => t.delivery === '已送达' || t.status === '已服用').length
+  )
+  const period = ref({ title: '日常用药计划', start: '', end: '' })
+  const meds = ref<Entry[]>([])
+  const earliest = computed(() => meds.value.map((m) => m.startDate || '').sort()[0])
+  const points = computed(() => new Set(meds.value.flatMap((m) => m.slots.map((s) => s.time))).size)
+  const initial = ref('')
+  const signature = computed(() => JSON.stringify([period.value, meds.value]))
+  const dirty = computed(() => initial.value !== signature.value)
+  function fillPrescription() {
+    const original = prescription.value?.evidence?.original
+    if (!original || current.value || meds.value.length) return
+    meds.value = prescriptionEntries(original, period.value.start)
   }
-  watch([id, () => state.value.date], () => {
-    status.value = ''
-    drug.value = ''
+  function reset() {
+    const v = current.value
+    period.value = {
+      title: v?.title || '日常用药计划',
+      start: state.value.today,
+      end: v?.end || dayShift(state.value.today, 29)
+    }
+    meds.value = v?.meds.map((m) => ({ ...entry(m), startDate: m.startDate || v.start })) || []
+    initial.value = signature.value
+  }
+  reset()
+  watch(
+    () => [current.value?.id, props.patient.routine?.join()] as const,
+    () => {
+      if (!dirty.value) reset()
+    }
+  )
+  watch(
+    () => state.value.date,
+    () => {
+      drug.value = ''
+    }
+  )
+  function changeTab(value: string | number | boolean | undefined) {
+    router.replace({
+      path: route.path,
+      query: {
+        ...route.query,
+        patientId: props.patient.id,
+        mode: String(value),
+        date: value === 'plan' ? undefined : state.value.date
+      }
+    })
+  }
+  const guard = async () =>
+    !busy.value &&
+    (!dirty.value ||
+      (await confirmAction(
+        '当前患者的整体方案尚未保存，离开将丢失修改。',
+        '离开提醒方案',
+        '放弃修改'
+      )))
+  onBeforeRouteLeave(guard)
+  onBeforeRouteUpdate(async (to, from) => {
+    if (to.query.patientId === from.query.patientId && to.query.mode === from.query.mode)
+      return true
+    if (!(await guard())) return false
+    reset()
+    return true
   })
-  watch(section, () => {
-    if (section.value === 'day') focus.value = 'plan'
-    if (section.value === 'plan' && state.value.date !== state.value.today)
-      refresh(state.value.today)
+  watch(mode, async (m) => {
+    if (m === 'plan' && state.value.date !== state.value.today) await refresh(state.value.today)
   })
-  function close() {
-    if (state.value.date !== state.value.today || loading.value) refresh(state.value.today)
-    emit('close')
+  function edit(row: Task) {
+    Object.assign(draft, { id: row.id, drug: row.drug, time: row.time, dose: row.dose })
+    editing.value = true
+  }
+  async function apply() {
+    if (!draft.dose || draft.time <= state.value.clock)
+      return ElMessage.warning('请填写剂量并选择晚于当前时间的提醒时点')
+    const result = await save(
+      'tasks/update',
+      {
+        action: 'adjust',
+        id: draft.id,
+        date: state.value.today,
+        patientId: props.patient.id,
+        time: draft.time,
+        dose: draft.dose
+      },
+      '今日调整已保存'
+    )
+    if (result) editing.value = false
+  }
+  async function submit() {
+    if (
+      meds.value.some(
+        (m) =>
+          !m.amount ||
+          !m.unit ||
+          !m.startDate ||
+          m.startDate > period.value.end ||
+          m.slots.some((s) => !s.time || !s.guide)
+      )
+    )
+      return ElMessage.warning('请检查各药品的剂量、日期和提醒时间')
+    const body = {
+      ...period.value,
+      patientId: props.patient.id,
+      meds: meds.value.map(normalize),
+      dispatch: true
+    }
+    const result = current.value
+      ? await save('plans/update', { ...body, id: current.value.id }, '整体方案已保存')
+      : await save('plans/save', body, '整体方案已保存')
+    if (result) reset()
+  }
+  async function stop() {
+    if (
+      !current.value ||
+      !(await confirmAction(
+        '将停止' + props.patient.name + '后续所有用药提醒，已发生的记录会保留。',
+        '停止提醒',
+        '确认停止'
+      ))
+    )
+      return
+    if (
+      await save(
+        'plans/manage',
+        { patientId: props.patient.id, id: current.value.id, action: 'stop' },
+        '已停止后续提醒'
+      )
+    )
+      reset()
   }
 </script>
 <style scoped>
-  :global(.plan-workspace .el-drawer__body) {
-    padding: 0;
-    overflow: hidden;
+  .mode {
+    margin-top: 18px;
+    flex-wrap: wrap;
   }
-  .desk {
-    height: 100%;
+  .facts {
     display: grid;
-    grid-template-columns: clamp(220px, 23vw, 292px) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    background: var(--xz-bg);
+    grid-template-columns: repeat(4, 1fr);
+    padding: 16px 20px;
+    margin: 18px 0 24px;
+    background: var(--xz-pale);
+    border-radius: 9px;
+    gap: 8px;
   }
-  header {
-    grid-column: 1/-1;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--xz-line);
-  }
-  h2 {
-    font-weight: 650;
-    color: var(--xz-ink);
+  .facts b {
     font-size: 18px;
-    line-height: 1.6;
+    display: block;
+    margin-top: 4px;
   }
-  h2 .xz-muted {
-    margin-left: 8px;
-    font-weight: 400;
-  }
-  aside {
-    border-right: 1px solid var(--xz-line);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .patients-head {
-    padding: 18px;
+  .slot-row {
     display: grid;
+    grid-template-columns: 70px minmax(0, 1fr) 110px 100px;
+    align-items: center;
     gap: 12px;
   }
-  .people,
-  main {
-    overflow-y: auto;
-    min-height: 0;
-    scrollbar-gutter: stable;
+  .slot-row strong {
+    font-size: 18px;
   }
-  .people button {
-    width: 100%;
-    display: block;
-    text-align: left;
-    padding: 14px 18px;
-    border-left: 3px solid transparent;
-    border-bottom: 1px solid var(--xz-line);
+  .slot-row .el-button {
+    justify-self: start;
   }
-  .people button:hover {
-    background: var(--xz-pale);
+  .overall {
+    margin-bottom: 14px;
   }
-  .people button[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--xz-blue) 8%, var(--xz-bg));
-    border-left-color: var(--xz-blue);
-  }
-  .people button .xz-split:last-child {
-    margin-top: 7px;
-    font-size: 12px;
-    color: var(--xz-soft);
-  }
-  .people button .attention {
-    color: var(--xz-orange);
-  }
-  main {
-    padding: 22px 26px;
-  }
-  .patient-banner {
-    border-radius: 12px;
-    padding: 17px 20px 13px;
-    margin-bottom: 20px;
-    background: linear-gradient(
-      105deg,
-      color-mix(in srgb, var(--xz-blue) 8%, var(--xz-bg)),
-      var(--xz-pale)
-    );
-  }
-  .patient-banner .xz-split {
-    flex-wrap: wrap;
-  }
-  .patient-banner .xz-line:first-child {
-    flex: 1 1 280px;
-  }
-  .patient-banner .xz-avatar {
-    flex-shrink: 0;
-  }
-  .device {
-    border-top: 1px solid color-mix(in srgb, var(--xz-blue) 11%, transparent);
-    padding-top: 12px;
+  .footer {
+    justify-content: flex-end;
     margin-top: 14px;
-    font-size: 13px;
-  }
-  .device .xz-dot {
-    margin-left: 7px;
-  }
-  nav {
-    margin: 20px 0;
-    flex-wrap: wrap;
-  }
-  .daily-summary {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    padding: 5px;
-    border: 1px solid var(--xz-line);
-    border-radius: 10px;
-  }
-  .daily-summary > * {
-    padding: 10px 4px;
-    text-align: center;
-    border-radius: 7px;
-  }
-  .daily-summary b {
-    font-size: 21px;
-    line-height: 1.55;
-    color: var(--tone, var(--xz-ink));
-  }
-  .daily-summary button[aria-pressed='true'],
-  .daily-summary button:hover {
-    background: var(--xz-pale);
-  }
-  .daily-summary button[aria-pressed='true'] small {
-    color: var(--xz-blue);
-  }
-  .schedule-head {
-    margin: 20px 0 4px;
-  }
-  .footnote {
-    border-top: 1px solid var(--xz-line);
-    padding-top: 15px;
-    margin-top: 12px;
-  }
-  @media (max-width: 980px) {
-    main {
-      padding: 15px;
-    }
-    .people button {
-      padding-inline: 12px;
-    }
-    .daily-summary {
-      grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));
-    }
   }
 </style>
