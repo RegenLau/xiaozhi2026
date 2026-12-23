@@ -1,6 +1,6 @@
 <template>
   <CareFrame title="提醒方案" hide-title>
-    <PatientPane>
+    <PatientPane scroll-content>
       <template #summary="{ patient }">
         <div v-if="['plan', 'overall'].includes(String(route.query.mode))" class="xz-split">
           <span>当前 {{ summary(patient.id).count }} 种药</span>

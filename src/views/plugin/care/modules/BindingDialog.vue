@@ -1,19 +1,23 @@
 <template>
   <ElDialog
     :model-value="true"
-    :title="original ? '解绑设备' : '绑定设备'"
+    :title="original ? '确认解绑设备' : '绑定设备'"
     width="490px"
     :close-on-click-modal="false"
+    :show-close="!busy"
+    :close-on-press-escape="!busy"
     align-center
     append-to-body
     @close="ui.bind = false"
   >
     <div class="xz-body">
       <template v-if="original">
-        <b>{{ person(id)?.name }} · {{ original.alias }} · {{ original.code }}</b>
-        <p class="xz-hint mt-4"
-          >解绑后此音箱不再接收该患者的提醒。患者档案和历史记录保留，原小程序关联和记忆不会转给下一位患者。</p
-        >
+        <p>解绑后设备会回到待分配状态，患者详情中不再关联该设备。</p>
+        <dl class="xz-facts">
+          <dt>设备编号</dt><dd>{{ original.mac || original.code }}</dd> <dt>绑定患者</dt
+          ><dd>{{ person(id)?.name }}</dd>
+        </dl>
+        <small>此音箱将停止接收该患者的提醒，小程序关联与记忆不会转给下一位患者。</small>
       </template>
       <template v-else>
         <b v-if="ui.bindId">{{ [person(id)?.name, person(id)?.rx].filter(Boolean).join(' · ') }}</b>
@@ -41,7 +45,7 @@
       </template>
     </div>
     <template #footer>
-      <ElButton @click="ui.bind = false">取消</ElButton>
+      <ElButton :disabled="busy" @click="ui.bind = false">取消</ElButton>
       <ElButton
         :type="original ? 'danger' : 'primary'"
         :disabled="!id || (!original && !form.primary)"
@@ -60,13 +64,10 @@
   const original = primary(ui.bindId)
   const form = ref({ primary: ui.preselected, devices: ui.preselected ? [ui.preselected] : [] })
   async function submit() {
-    if (
-      await save(
-        'devices/bind',
-        { patientId: id.value, ...form.value },
-        original ? '已解绑设备' : '已绑定设备'
-      )
-    ) {
+    const saved = original
+      ? await save('patient/unbind', { id: id.value }, '已解绑设备，音箱已回到待分配列表')
+      : await save('devices/bind', { patientId: id.value, ...form.value }, '已绑定设备')
+    if (saved) {
       ui.bind = false
       ui.deviceDetail = false
     }

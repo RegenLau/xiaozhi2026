@@ -1,82 +1,105 @@
 <template>
-  <div class="xz-medicine">
-    <div class="xz-split">
-      <div class="xz-line"
-        ><span class="xz-order">{{ index + 1 }}</span
-        ><div
-          ><b class="med-name">{{ item.name }}</b
-          ><small>{{
+  <article class="medicine-card" :aria-label="item.name">
+    <header class="xz-split">
+      <div class="xz-line">
+        <span class="xz-order">{{ index + 1 }}</span>
+        <div class="med-identity">
+          <b>{{ item.name }}</b>
+          <small>{{
             [item.spec, item.pack, displayLabel(item.maker)].filter(Boolean).join(' · ') ||
             '手工录入'
-          }}</small></div
-        ></div
-      >
-      <div class="xz-line"
-        ><ElButton link type="primary" @click="$emit('replace')">更换</ElButton
-        ><ElButton link type="danger" @click="$emit('remove')">移除</ElButton></div
-      >
-    </div>
-    <div class="rx-fields">
-      <label
-        >开始执行<ElDatePicker
+          }}</small>
+        </div>
+      </div>
+      <div class="xz-line actions">
+        <ElButton link type="primary" @click="$emit('replace')">更换</ElButton>
+        <ElButton link type="danger" @click="$emit('remove')">移除</ElButton>
+      </div>
+    </header>
+    <div class="med-fields">
+      <div>
+        <span>开始日期</span>
+        <ElDatePicker
           v-model="item.startDate"
+          aria-label="开始日期"
           value-format="YYYY-MM-DD"
           :clearable="false"
           :disabled-date="disableDate"
-      /></label>
-      <label
-        >单次剂量<ElInputNumber
-          v-model="item.amount"
-          :min="0.01"
-          :precision="2"
-          :controls="false"
-          placeholder="数量"
-      /></label>
-      <label
-        >单位<ElSelect v-model="item.unit"
-          ><ElOption v-for="u in ['片', '粒', '袋', '支', 'ml']" :key="u" :value="u" /></ElSelect
-      ></label>
-      <label
-        >药品数量<ElInputNumber
-          v-model="item.quantity"
-          :min="1"
-          :controls="false"
-          placeholder="选填"
-      /></label>
-      <label
-        >数量单位<ElSelect v-model="item.quantityUnit"
-          ><ElOption
-            v-for="v in ['盒', '瓶', '板', '袋', '支', '片', '粒']"
-            :key="v"
-            :value="v" /></ElSelect
-      ></label>
-      <label
-        >每日频次<ElSelect :model-value="item.slots.length" @change="frequency"
-          ><ElOption v-for="n in 4" :key="n" :value="n" :label="'每日 ' + n + ' 次'" /></ElSelect
-      ></label>
+        />
+      </div>
+      <div>
+        <span>单次剂量</span>
+        <div class="amount">
+          <ElInputNumber
+            v-model="item.amount"
+            aria-label="单次剂量"
+            :min="0.01"
+            :precision="2"
+            :controls="false"
+            placeholder="剂量"
+          />
+          <ElSelect v-model="item.unit" aria-label="剂量单位">
+            <ElOption v-for="u in ['片', '粒', '袋', '支', 'ml']" :key="u" :value="u" />
+          </ElSelect>
+        </div>
+      </div>
+      <div>
+        <span>每日频次</span>
+        <ElSelect :model-value="item.slots.length" aria-label="每日频次" @change="frequency">
+          <ElOption v-for="n in 4" :key="n" :value="n" :label="'每日 ' + n + ' 次'" />
+        </ElSelect>
+      </div>
+      <div>
+        <span>药品数量</span>
+        <div class="amount">
+          <ElInputNumber
+            v-model="item.quantity"
+            aria-label="药品数量"
+            :min="1"
+            :controls="false"
+            placeholder="选填"
+          />
+          <ElSelect v-model="item.quantityUnit" aria-label="数量单位">
+            <ElOption v-for="v in ['盒', '瓶', '板', '袋', '支', '片', '粒']" :key="v" :value="v" />
+          </ElSelect>
+        </div>
+      </div>
     </div>
-    <div class="rx-slot xz-muted"><span>用法</span><span>提醒时间</span><span>关联作息</span></div>
-    <div v-for="(slot, i) in item.slots" :key="i" class="rx-slot">
-      <ElSelect v-model="slot.guide" @change="guideChange(slot, i)">
-        <ElOption v-for="g in ['餐后', '餐前', '睡前', '空腹', '遵医嘱']" :key="g" :value="g" />
-      </ElSelect>
-      <ElTimePicker
-        :model-value="slot.time"
-        :clearable="false"
-        value-format="HH:mm"
-        format="HH:mm"
-        placeholder="选择时间"
-        @change="setTime(slot, $event)"
-      />
-      <span class="xz-muted">{{
-        slot.anchor === -1 ? '固定时间' : mealLabels[slot.anchor] + ' ' + routine[slot.anchor]
-      }}</span>
-    </div>
-    <div class="xz-split mt-3"
-      ><small>手动改时间后改为固定提醒</small>
+    <div class="xz-split schedule-caption">
+      <span>提醒时间与用法</span>
       <ElButton link type="primary" @click="applyRoutine">按作息排时</ElButton>
     </div>
-  </div>
+    <div class="med-slots">
+      <div v-for="(slot, i) in item.slots" :key="i" class="med-slot">
+        <div class="slot-fields">
+          <ElTimePicker
+            :model-value="slot.time"
+            :aria-label="'第' + (i + 1) + '次提醒时间'"
+            :clearable="false"
+            value-format="HH:mm"
+            format="HH:mm"
+            placeholder="选择时间"
+            @change="setTime(slot, $event)"
+          />
+          <ElSelect
+            v-model="slot.guide"
+            :aria-label="'第' + (i + 1) + '次用法'"
+            @change="guideChange(slot, i)"
+          >
+            <ElOption v-for="g in ['餐后', '餐前', '睡前', '空腹', '遵医嘱']" :key="g" :value="g" />
+          </ElSelect>
+        </div>
+        <small :title="slot.anchor === -1 ? '固定时间不随作息变化' : '手动改时间后改为固定提醒'">
+          第 {{ i + 1 }} 次 ·
+          {{
+            slot.anchor === -1
+              ? '固定时间'
+              : '关联' + mealLabels[slot.anchor] + ' ' + routine[slot.anchor]
+          }}
+        </small>
+      </div>
+    </div>
+  </article>
 </template>
 <script setup lang="ts">
   import { displayLabel } from '../services'
@@ -143,7 +166,142 @@
 </script>
 
 <style scoped>
-  .xz-medicine .rx-slot {
-    grid-template-columns: minmax(112px, 1fr) minmax(126px, 1fr) minmax(90px, 1fr);
+  .medicine-card {
+    margin: 12px 0;
+    border: 1px solid var(--xz-line);
+    background: var(--xz-bg);
+    border-radius: 10px;
+    padding: 16px 18px;
+    scroll-margin-top: 12px;
+  }
+  .med-identity {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .med-identity b {
+    font-size: 16px;
+  }
+  .actions {
+    flex: none;
+  }
+  .med-fields,
+  .med-slots,
+  .slot-fields,
+  .amount {
+    display: grid;
+    gap: 12px;
+  }
+  .med-fields {
+    grid-template-columns: minmax(156px, 1.08fr) minmax(148px, 1.12fr) minmax(111px, 0.85fr) minmax(
+        148px,
+        1.12fr
+      );
+    margin-top: 16px;
+  }
+  .med-fields > div > span,
+  .schedule-caption {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+  .schedule-caption {
+    display: flex;
+    margin-top: 14px;
+  }
+  .med-fields > div,
+  .slot-fields > *,
+  .med-slot {
+    min-width: 0;
+  }
+  .amount {
+    grid-template-columns: minmax(0, 1fr) 72px;
+    gap: 0;
+  }
+  .medicine-card :deep(.el-date-editor),
+  .medicine-card :deep(.el-input-number) {
+    width: 100%;
+    min-width: 0;
+  }
+  .amount :deep(.el-input__wrapper) {
+    border-radius: var(--el-border-radius-base) 0 0 var(--el-border-radius-base);
+  }
+  .amount :deep(.el-select__wrapper) {
+    border-radius: 0 var(--el-border-radius-base) var(--el-border-radius-base) 0;
+    margin-left: -1px;
+    background: var(--xz-pale);
+  }
+  .amount :deep(.el-input__wrapper.is-focus) {
+    position: relative;
+    z-index: 1;
+  }
+  .med-slots {
+    grid-template-columns: repeat(auto-fit, minmax(207px, 1fr));
+    gap: 10px;
+  }
+  .med-slot {
+    padding: 10px 10px 7px;
+    background: var(--xz-pale);
+    border-radius: 7px;
+  }
+  .med-slot small {
+    margin-top: 6px;
+  }
+  .slot-fields {
+    grid-template-columns: minmax(86px, 1fr) minmax(85px, 1fr);
+    gap: 8px;
+  }
+  .slot-fields :deep(.el-input__wrapper),
+  .slot-fields :deep(.el-select__wrapper) {
+    padding-inline: 9px;
+  }
+  @container (min-width: 487px) {
+    .med-slot:only-child {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-bottom: 10px;
+    }
+    .med-slot:only-child .slot-fields {
+      width: min(48%, 310px);
+    }
+    .med-slot:only-child small {
+      margin-top: 0;
+    }
+  }
+  @container (max-width: 940px) {
+    .med-slots:has(> :nth-child(4)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (max-width: 655px) {
+    .med-fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (max-width: 486px) {
+    .medicine-card {
+      padding: 12px;
+    }
+    .med-slots,
+    .med-slots:has(> :nth-child(4)) {
+      grid-template-columns: 1fr;
+    }
+    .med-slot {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .slot-fields {
+      flex: 1;
+    }
+  }
+  @container (max-width: 355px) {
+    .med-fields {
+      grid-template-columns: 1fr;
+    }
+    header {
+      flex-wrap: wrap;
+    }
   }
 </style>

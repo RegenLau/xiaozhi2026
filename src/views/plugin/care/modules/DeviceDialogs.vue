@@ -1,4 +1,5 @@
 <template>
+  <DeviceTest v-if="testing" :key="testing.id" :device="testing" />
   <ElDrawer
     v-if="ui.deviceDetail && detail"
     v-model="ui.deviceDetail"
@@ -17,31 +18,18 @@
       <dl class="xz-facts">
         <dt>设备编号</dt><dd>{{ detail.code }}</dd
         ><dt>MAC 地址</dt><dd>{{ detail.mac }}</dd
-        ><dt>绑定患者</dt><dd>{{ person(detail.patientId)?.name || '待分配' }}</dd> <dt>小程序</dt
-        ><dd>{{ detail.mini ? '已绑定' : '未绑定' }}</dd
+        ><dt>绑定患者</dt><dd>{{ person(detail.patientId)?.name || '待分配' }}</dd>
+        <dt>小程序绑定</dt><dd>{{ detail.mini ? '已绑定' : '未绑定' }}</dd
         ><dt>绑定日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
         ><dd>{{ detail.battery == null ? '—' : detail.battery + '%' }}</dd
         ><dt>WiFi 状态</dt><dd>{{ detail.wifi }}</dd> <dt>固件版本</dt><dd>{{ detail.version }}</dd
         ><dt>最后活跃</dt><dd>{{ detail.heartbeat }}</dd>
       </dl>
       <div class="xz-line">
-        <ElButton
-          type="primary"
-          plain
-          :disabled="!detail.online"
-          :loading="busy"
-          @click="save('devices/manage', { id: detail.id, action: 'test' }, '连通测试通过')"
-          >连通测试</ElButton
-        >
+        <ElButton type="primary" plain @click="ui.testDevice = detail.id">测试</ElButton>
         <ElButton @click="ui.memoryDevice = detail.id">设备记忆体</ElButton>
-        <ElButton
-          v-if="detail.patientId && !detail.mini && can(802)"
-          @click="ui.miniDevice = detail.id"
-          >扫码绑定小程序</ElButton
-        >
       </div>
-      <p v-if="!detail.online" class="xz-hint">音箱离线，恢复连接后可测试。</p>
-      <p v-else-if="detail.lastAction" class="xz-hint">{{ detail.lastAction }}</p>
+      <p v-if="detail.lastAction" class="xz-hint">{{ detail.lastAction }}</p>
     </div>
     <template #footer>
       <ElButton
@@ -49,7 +37,9 @@
         @click="go('conversations', { patientId: detail.patientId })"
         >对话记录</ElButton
       >
-      <ElButton v-if="detail.patientId" @click="binding(detail.patientId)">解绑设备</ElButton>
+      <ElButton v-if="detail.patientId" type="danger" plain @click="binding(detail.patientId)"
+        >解绑设备</ElButton
+      >
       <template v-else>
         <ElButton @click="binding(0, detail.id)">绑定已有患者</ElButton>
         <ElButton v-if="can(802)" type="primary" @click="createPatient(detail.id)"
@@ -68,21 +58,40 @@
     @close="ui.memoryDevice = 0"
   >
     <div class="xz-body">
-      <div class="xz-split"
-        ><b>{{ mem.code }} · {{ person(mem.patientId)?.name || '待分配' }}</b>
-        <ElButton :loading="reading" @click="refreshMemory">刷新</ElButton>
+      <div class="xz-split">
+        <div
+          ><b>{{ person(mem.patientId)?.name || '未绑定患者' }}</b>
+          <small>{{ mem.mac || mem.code }}</small></div
+        >
+        <ElButton :loading="reading" :disabled="busy" @click="refreshMemory()">刷新</ElButton>
       </div>
-      <small v-if="memory?.readAt">读取于 {{ memory?.readAt }}</small>
-      <div v-for="(text, index) in memory?.items" :key="text + index" class="xz-split xz-record">
-        <span>{{ text }}</span
-        ><ElButton link type="danger" :disabled="busy" @click="forget(index, text)">清除</ElButton>
+      <div v-loading="reading" style="min-height: 120px">
+        <div v-for="item in memory?.items" :key="item.id" class="xz-split xz-record">
+          <div class="memory-text"
+            >{{ item.content }}<small>ID {{ item.id }} · 更新于 {{ item.updatedAt }}</small></div
+          >
+          <ElButton link type="danger" :disabled="busy" @click="forget(item)">清除</ElButton>
+        </div>
+        <ElAlert
+          v-if="memoryError"
+          type="warning"
+          title="读取失败，请刷新后重试"
+          :closable="false"
+        />
+        <ElEmpty
+          v-else-if="!reading && !memory?.items.length"
+          :image-size="70"
+          description="当前设备暂无记忆内容"
+        />
+        <ElPagination
+          v-if="memory && memory.total > pageSize"
+          :current-page="page"
+          :page-size="pageSize"
+          :total="memory.total"
+          layout="prev, pager, next"
+          @current-change="refreshMemory"
+        />
       </div>
-      <ElAlert v-if="memoryError" type="warning" title="读取失败，请刷新后重试" :closable="false" />
-      <ElEmpty
-        v-else-if="!reading && !memory?.items.length"
-        :image-size="70"
-        description="暂无设备记忆"
-      />
     </div>
   </ElDrawer>
   <ElDialog
@@ -116,9 +125,11 @@
 </template>
 <script setup lang="ts">
   import MiniBinding from './MiniBinding.vue'
-  import { readMemory } from '../api/xiaozhi'
+  import DeviceTest from './DeviceTest.vue'
+  import { readMemory, type DeviceMemory } from '../api/xiaozhi'
   import { useCare, confirmAction } from '../model'
   const { ui, device, person, can, busy, save, startIntake, binding, go } = useCare()
+  const testing = computed(() => device(ui.testDevice))
   const detail = computed(() => device(ui.deviceId))
   const mem = computed(() => device(ui.memoryDevice))
   const mini = computed(() => device(ui.miniDevice))
@@ -131,7 +142,9 @@
     memoryError = ref(false),
     miniError = ref(false)
   let version = 0
-  async function refreshMemory() {
+  const page = ref(1),
+    pageSize = 10
+  async function refreshMemory(next = page.value) {
     const target = mem.value
     const current = ++version
     memory.value = undefined
@@ -139,31 +152,47 @@
     reading.value = true
     memoryError.value = false
     try {
-      const data = await readMemory(target.id)
+      const data = await readMemory(target.mac || '', next, pageSize)
       if (current !== version) return
       if (data.patientId !== target.patientId) memoryError.value = true
-      else memory.value = data
+      else {
+        page.value = next
+        memory.value = data
+      }
     } catch {
       if (current === version) memoryError.value = true
     } finally {
       if (current === version) reading.value = false
     }
   }
-  watch(() => ui.memoryDevice, refreshMemory, { immediate: true })
+  watch(
+    () => ui.memoryDevice,
+    () => refreshMemory(1),
+    { immediate: true }
+  )
   watch(
     () => ui.miniDevice,
     () => {
       miniError.value = false
     }
   )
-  async function forget(index: number, text: string) {
-    const id = mem.value?.id
+  async function forget(item: DeviceMemory) {
+    const target = mem.value
     if (
-      id &&
-      (await confirmAction('清除「' + text + '」后无法恢复。', '清除单条记忆', '确认清除')) &&
-      (await save('devices/manage', { id, action: 'forget', index, text }, '该条记忆已清除'))
+      !target?.mac ||
+      !(await confirmAction('清除「' + item.content + '」后无法恢复。', '清除单条记忆', '确认清除'))
     )
-      await refreshMemory()
+      return
+    if (target.id !== mem.value?.id || !memory.value?.items.includes(item)) return
+    const next = memory.value.items.length === 1 && page.value > 1 ? page.value - 1 : page.value
+    if (
+      await save(
+        'memory/delete',
+        { macAddress: target.mac, memoryNodeId: item.id },
+        '该条记忆已清除'
+      )
+    )
+      await refreshMemory(next)
   }
   async function bindMini(ticket: string) {
     const d = mini.value
@@ -179,3 +208,10 @@
     else miniError.value = true
   }
 </script>
+
+<style scoped>
+  .memory-text {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+</style>

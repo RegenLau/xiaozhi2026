@@ -1,5 +1,12 @@
 import request from '@/utils/http'
-import { readCare, patientList, addPatient, deletePatient } from './xiaozhi'
+import {
+  readCare,
+  patientList,
+  addPatient,
+  deletePatient,
+  deviceOperation,
+  type DeviceTestType
+} from './xiaozhi'
 export type Family = {
   name: string
   phone: string
@@ -380,19 +387,8 @@ interface Actions {
     }
   'patients/save': Info & Binding & { scanId?: number; checked?: boolean }
   'patients/manage': {
-    release?: boolean
     id: number
-    action:
-      | 'archive'
-      | 'restore'
-      | 'remove'
-      | 'memory'
-      | 'syncMemory'
-      | 'shortage'
-      | 'routine'
-      | 'family'
-      | 'rx'
-      | 'reuse'
+    action: 'remove' | 'memory' | 'syncMemory' | 'shortage' | 'routine' | 'family' | 'rx' | 'reuse'
     start?: string
     skip?: string[]
     phone?: string
@@ -411,13 +407,16 @@ interface Actions {
   }
   'patients/import/save': { rows: ImportPerson[] }
   'devices/import/save': { rows: ImportDevice[] }
+  'patient/unbind': { id: number }
+  'message/send': { macAddress: string; messageType: DeviceTestType; content: string }
+  'memory/delete': { macAddress: string; memoryNodeId: string }
   'devices/manage': {
     ticket?: string
     patientId?: number
     id?: number
     index?: number
     text?: string
-    action: 'forget' | 'refresh' | 'mini' | 'refreshMemory' | 'clear' | 'test' | 'upgrade'
+    action: 'forget' | 'refresh' | 'mini' | 'refreshMemory' | 'clear' | 'upgrade'
   }
   'plans/manage': {
     id?: number
@@ -488,8 +487,9 @@ export function change<T extends Action>(
   revision: number,
   viewDate: string
 ) {
-  if (path === 'patients/intake/save' && !('id' in payload && payload.id))
-    return addPatient({ ...payload, revision, viewDate })
+  if (path === 'patient/unbind' || path === 'message/send' || path === 'memory/delete')
+    return deviceOperation(path, { ...payload, revision, viewDate })
+  if (path === 'patients/intake/save') return addPatient({ ...payload, revision, viewDate })
   if (
     path === 'patients/manage' &&
     'action' in payload &&

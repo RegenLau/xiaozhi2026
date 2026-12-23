@@ -64,23 +64,18 @@
           <span v-else>{{ person(row.patientId)?.name || '—' }}</span>
         </template></ElTableColumn
       >
-      <ElTableColumn label="小程序" min-width="76"
-        ><template #default="{ row }">
-          <ElButton
-            v-if="row.patientId && !row.mini && can(802)"
-            link
-            type="primary"
-            @click="ui.miniDevice = row.id"
-            >扫码绑定</ElButton
-          >
-          <span v-else>{{ row.mini ? '已绑定' : '未绑定' }}</span>
-        </template></ElTableColumn
-      >
-      <ElTableColumn label="电量" min-width="59"
-        ><template #default="{ row }">{{
-          row.battery == null ? '—' : row.battery + '%'
-        }}</template></ElTableColumn
-      >
+      <ElTableColumn label="小程序绑定" min-width="96">
+        <template #default="{ row }">
+          <span :class="row.mini ? '' : 'xz-muted'">{{ row.mini ? '已绑定' : '未绑定' }}</span>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn label="电量" min-width="60">
+        <template #default="{ row }">
+          <span :class="{ 'xz-warn': row.battery != null && row.battery <= 20 }">
+            {{ row.battery == null ? '—' : row.battery + '%' }}
+          </span>
+        </template>
+      </ElTableColumn>
       <ElTableColumn label="WiFi 状态" prop="wifi" min-width="85" />
       <ElTableColumn label="固件版本" prop="version" min-width="78" />
       <ElTableColumn label="绑定日期" min-width="103"
@@ -88,18 +83,9 @@
       >
       <ElTableColumn label="操作" fixed="right" width="180"
         ><template #default="{ row }">
-          <ElButton
-            type="primary"
-            link
-            :disabled="!row.online || busy"
-            :title="row.online ? '测试音箱连接' : '音箱离线，恢复连接后可测试'"
-            @click="
-              save('devices/manage', { id: row.id, action: 'test' }, row.code + ' 连通测试通过')
-            "
-            >测试</ElButton
-          >
+          <ElButton type="primary" link @click="ui.testDevice = row.id">测试</ElButton>
           <ElButton type="primary" link @click="ui.memoryDevice = row.id">记忆体</ElButton>
-          <ElButton v-if="row.patientId" link type="primary" @click="binding(row.patientId)"
+          <ElButton v-if="row.patientId" link type="danger" @click="binding(row.patientId)"
             >解绑设备</ElButton
           >
           <ElButton v-else-if="can(802)" type="primary" link @click="startIntake(row.id)"

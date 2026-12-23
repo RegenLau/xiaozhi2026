@@ -66,8 +66,18 @@ function toDevice(row: Speaker): Device {
 }
 
 export const searchProducts = (keyword: string) => post<Product[]>('medicine/list', { keyword })
-export const readMemory = (deviceId: number) =>
-  post<{ patientId: number; items: string[]; readAt: string }>('memory/list', { deviceId })
+export type DeviceTestType = 'medicine_reminder' | 'follow_up_reminder' | 'custom'
+export type DeviceMemory = { id: string; content: string; updatedAt: string }
+export const readMemory = (macAddress: string, page: number, pageSize: number) =>
+  post<{ patientId: number; items: DeviceMemory[]; total: number; readAt: string }>('memory/list', {
+    macAddress,
+    page,
+    pageSize
+  })
+export const deviceOperation = (
+  path: 'patient/unbind' | 'message/send' | 'memory/delete',
+  payload: object
+) => post<CareState>(path, payload, true)
 export const bindStatus = (deviceId: number, patientId: number, ticket: string) =>
   post<{ scanned: boolean }>('device/get-device-bind-status', { deviceId, patientId, ticket })
 export const bindCode = (deviceId: number, patientId: number) =>

@@ -29,115 +29,114 @@
       >
     </div>
   </div>
-  <template v-if="mode === 'day'">
-    <div class="facts">
-      <div
-        ><small>待执行</small><b>{{ pending.length }}</b></div
-      >
-      <div
-        ><small>已完成</small><b>{{ done.length }}</b></div
-      >
-      <div
-        ><small>异常 / 未打卡</small><b>{{ tasks.length - pending.length - done.length }}</b></div
-      >
-      <div
-        ><small>下一提醒</small><b>{{ pending[0]?.time || '—' }}</b></div
-      >
-    </div>
-    <div class="xz-split"
-      ><h2>{{ state.date === state.today ? '今日' : state.date.slice(5) + ' ' }}提醒时间表</h2>
-      <ElSelect v-model="drug" clearable placeholder="全部用药" style="width: 180px"
-        ><ElOption v-for="d in drugs" :key="d" :value="d"
-      /></ElSelect>
-    </div>
-    <small
-      v-if="state.date === state.today && pending.length && can(805) && !speaker?.online"
-      class="xz-warn"
-      >{{ speaker ? '音箱离线，恢复连接后才能同步提醒' : '未绑定音箱，提醒暂时无法发送' }}</small
-    >
-    <small v-if="state.date !== state.today">{{
-      state.date < state.today ? '历史日期仅支持查看' : '后续安排请在整体方案中修改'
-    }}</small>
-    <template v-for="row in filtered" :key="row.id">
-      <div class="xz-record slot-row">
-        <strong>{{ row.time }}</strong>
+  <ElScrollbar
+    :key="mode === 'day' ? state.date : mode"
+    always
+    class="plan-scroll"
+    aria-label="提醒方案内容"
+  >
+    <template v-if="mode === 'day'">
+      <div class="facts">
         <div
-          ><b>{{ row.drug }}</b
-          ><small>{{ [row.spec, row.dose, row.guide].filter(Boolean).join(' · ') }}</small></div
+          ><small>待执行</small><b>{{ pending.length }}</b></div
         >
-        <span :class="['xz-dot', reminderTone(row)]">{{ reminderStatus(row) }}</span>
-        <ElButton
-          link
-          type="primary"
-          v-if="state.date === state.today && row.status === '待提醒'"
-          @click="edit(row)"
-          >{{
-            edits[row.id] ? '未保存 · 修改' : row.changed ? '已调整 · 修改' : '调整本次'
-          }}</ElButton
+        <div
+          ><small>已完成</small><b>{{ done.length }}</b></div
         >
-        <span v-else class="xz-muted">{{
-          row.status === '已服用' ? row.method : row.delivery === '设备离线' ? '音箱离线' : ''
-        }}</span>
+        <div
+          ><small>异常 / 未打卡</small><b>{{ tasks.length - pending.length - done.length }}</b></div
+        >
+        <div
+          ><small>下一提醒</small><b>{{ pending[0]?.time || '—' }}</b></div
+        >
+      </div>
+      <div class="xz-split"
+        ><h2>{{ state.date === state.today ? '今日' : state.date.slice(5) + ' ' }}提醒时间表</h2>
+        <ElSelect v-model="drug" clearable placeholder="全部用药" style="width: 180px"
+          ><ElOption v-for="d in drugs" :key="d" :value="d"
+        /></ElSelect>
+      </div>
+      <small
+        v-if="state.date === state.today && pending.length && can(805) && !speaker?.online"
+        class="xz-warn"
+        >{{ speaker ? '音箱离线，恢复连接后才能同步提醒' : '未绑定音箱，提醒暂时无法发送' }}</small
+      >
+      <small v-if="state.date !== state.today">{{
+        state.date < state.today ? '历史日期仅支持查看' : '后续安排请在整体方案中修改'
+      }}</small>
+      <template v-for="row in filtered" :key="row.id">
+        <div class="xz-record slot-row">
+          <strong>{{ row.time }}</strong>
+          <div
+            ><b>{{ row.drug }}</b
+            ><small>{{ [row.spec, row.dose, row.guide].filter(Boolean).join(' · ') }}</small></div
+          >
+          <span :class="['xz-dot', reminderTone(row)]">{{ reminderStatus(row) }}</span>
+          <ElButton
+            link
+            type="primary"
+            v-if="state.date === state.today && row.status === '待提醒'"
+            @click="edit(row)"
+            >{{
+              edits[row.id] ? '未保存 · 修改' : row.changed ? '已调整 · 修改' : '调整本次'
+            }}</ElButton
+          >
+          <span v-else class="xz-muted">{{
+            row.status === '已服用' ? row.method : row.delivery === '设备离线' ? '音箱离线' : ''
+          }}</span>
+        </div>
+      </template>
+      <ElEmpty
+        v-if="!filtered.length"
+        :image-size="95"
+        :description="drug ? '没有匹配的用药提醒' : '当天暂无提醒安排'"
+      >
+        <ElButton v-if="!current" type="primary" @click="changeTab('plan')">设置整体方案</ElButton>
+      </ElEmpty>
+    </template>
+    <template v-else>
+      <div class="facts">
+        <div
+          ><small>当前药品</small><b>{{ meds.length }}</b></div
+        >
+        <div
+          ><small>每日提醒点</small><b>{{ points }}</b></div
+        >
+        <div
+          ><small>今日已提醒</small><b>{{ reminded }} 次</b></div
+        >
+        <div
+          ><small>最近调整</small><b>{{ current?.updated?.slice(5, 16) || '—' }}</b></div
+        >
+      </div>
+      <div v-if="prescription || (can(805) && !patient.primary)" class="xz-split overall">
+        <div class="xz-line flex-wrap">
+          <template v-if="prescription">
+            <span>处方 {{ prescription.number }}</span>
+            <PrescriptionLink :id="patient.id" :number="prescription.number" />
+            <ElButton v-if="available.length" type="primary" link @click="fillPrescription"
+              >从处方带入
+              {{ available.length }}
+              种药品</ElButton
+            >
+          </template>
+          <span v-if="can(805) && !patient.primary" class="xz-warn"
+            >未绑定音箱，保存后暂不发送提醒</span
+          >
+        </div>
+      </div>
+      <IntakePlan
+        :empty-text="!current && available.length ? '从上方处方带入药品，或手动添加' : undefined"
+        v-model:meds="meds"
+        v-model:plan="period"
+        :routine="patient.routine?.length ? patient.routine : current?.routine || state.routine"
+      />
+      <div class="xz-line footer" v-if="dirty">
+        <small>未保存的修改只影响当前患者的整体方案</small>
+        <ElButton @click="reset">放弃修改</ElButton>
       </div>
     </template>
-    <ElEmpty
-      v-if="!filtered.length"
-      :image-size="95"
-      :description="drug ? '没有匹配的用药提醒' : '当天暂无提醒安排'"
-    >
-      <ElButton v-if="!current" type="primary" @click="changeTab('plan')">设置整体方案</ElButton>
-    </ElEmpty>
-  </template>
-  <template v-else>
-    <div class="facts">
-      <div
-        ><small>当前药品</small><b>{{ meds.length }}</b></div
-      >
-      <div
-        ><small>每日提醒点</small><b>{{ points }}</b></div
-      >
-      <div
-        ><small>今日已提醒</small><b>{{ reminded }} 次</b></div
-      >
-      <div
-        ><small>最近调整</small><b>{{ current?.updated?.slice(5, 16) || '—' }}</b></div
-      >
-    </div>
-    <div class="xz-split overall">
-      <div class="xz-line flex-wrap">
-        <template v-if="prescription">
-          <span>处方 {{ prescription.number }}</span>
-          <PrescriptionLink :id="patient.id" :number="prescription.number" />
-          <ElButton v-if="available.length" type="primary" link @click="fillPrescription"
-            >从处方带入
-            {{ available.length }}
-            种药品</ElButton
-          >
-        </template>
-        <span v-if="can(805) && !patient.primary" class="xz-warn"
-          >未绑定音箱，保存后暂不发送提醒</span
-        >
-      </div>
-      <ElButton
-        v-if="can(802)"
-        link
-        type="primary"
-        :disabled="dirty"
-        @click="startIntake(0, patient.id)"
-        >追加处方</ElButton
-      >
-    </div>
-    <IntakePlan
-      :empty-text="!current && available.length ? '从上方处方带入药品，或手动添加' : undefined"
-      v-model:meds="meds"
-      v-model:plan="period"
-      :routine="patient.routine?.length ? patient.routine : current?.routine || state.routine"
-    />
-    <div class="xz-line footer" v-if="dirty">
-      <small>未保存的修改只影响当前患者的整体方案</small>
-      <ElButton @click="reset">放弃修改</ElButton>
-    </div>
-  </template>
+  </ElScrollbar>
   <ElDialog v-model="editing" title="调整本次提醒" width="425px" align-center append-to-body>
     <div class="xz-body">
       <b>{{ patient.name }} · {{ draft.drug }}</b>
@@ -171,7 +170,7 @@
   import IntakePlan from '../modules/IntakePlan.vue'
   import PrescriptionLink from '../modules/PrescriptionLink.vue'
   const props = defineProps<{ patient: Person }>()
-  const { state, ui, can, tasksFor, schedules, primary, busy, save, startIntake } = useCare()
+  const { state, ui, can, tasksFor, schedules, primary, busy, save } = useCare()
   const speaker = computed(() => primary(props.patient.id))
   const route = useRoute(),
     router = useRouter()
@@ -357,14 +356,27 @@
     gap: 10px;
   }
   .mode {
-    margin-top: 18px;
+    flex: none;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--xz-line);
     flex-wrap: wrap;
+  }
+  .plan-scroll {
+    flex: 1;
+    min-height: 0;
+    margin-right: -16px;
+  }
+  .plan-scroll :deep(.el-scrollbar__view) {
+    padding: 0 16px 14px 0;
+  }
+  .plan-scroll :deep(.el-scrollbar__wrap) {
+    overscroll-behavior-y: contain;
   }
   .facts {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    padding: 16px 20px;
-    margin: 18px 0 24px;
+    padding: 12px 16px;
+    margin: 16px 0 18px;
     background: var(--xz-pale);
     border-radius: 9px;
     gap: 8px;

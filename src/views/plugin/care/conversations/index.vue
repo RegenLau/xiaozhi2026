@@ -1,6 +1,6 @@
 <template>
   <CareFrame title="对话记录" hide-title>
-    <PatientPane include-archived :order="order" @hidden="summary = false">
+    <PatientPane link-name :order="order" @hidden="summary = false">
       <template #summary="{ patient }"
         ><span class="xz-muted">{{
           latest.get(patient.id)?.at.slice(5, 16) || '暂无互动'
@@ -107,10 +107,10 @@
   import CareFrame from '../modules/CareFrame.vue'
   import PatientPane from '../modules/PatientPane.vue'
   defineOptions({ name: 'CareConversations' })
-  const { state, can, primary, person } = useCarePage()
+  const { state, can, primary, person, grid } = useCarePage()
   const route = useRoute()
-  const type = ref('全部'),
-    text = ref(''),
+  const type = ref(String(grid.filters.type || '全部')),
+    text = ref(String(grid.filters.text || '')),
     summary = ref(false),
     timeline = ref<HTMLElement>()
   const records = computed(() =>
@@ -145,7 +145,10 @@
     text.value = ''
     summary.value = false
   })
-  watch([id, type, text], () => timeline.value?.scrollTo(0, 0))
+  watch([id, type, text], () => {
+    grid.filters = { type: type.value, text: text.value }
+    timeline.value?.scrollTo(0, 0)
+  })
   const exporting = ref(false)
   async function download() {
     const p = selected.value

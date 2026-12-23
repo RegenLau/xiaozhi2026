@@ -329,6 +329,9 @@ export function setupPreview(app, state, routeMenuTree) {
         '/device/overview': 805,
         '/device/get-device-bind-status': 805,
         '/memory/list': 805,
+        '/memory/delete': 805,
+        '/message/send': 805,
+        '/patient/unbind': 805,
         '/converstation/list': 809
       }
       if (req.method !== 'POST' || !has(required[path])) return deny()
@@ -343,7 +346,16 @@ export function setupPreview(app, state, routeMenuTree) {
         )
           return deny()
       }
-      if (!['/patient/add', '/patient/delete'].includes(path)) return next()
+      if (
+        ![
+          '/patient/add',
+          '/patient/delete',
+          '/memory/delete',
+          '/message/send',
+          '/patient/unbind'
+        ].includes(path)
+      )
+        return next()
     } else if (req.baseUrl === '/app' && path.startsWith('/care/')) {
       const section = path.split('/')[2]
       const body = req.body || {}
@@ -352,7 +364,16 @@ export function setupPreview(app, state, routeMenuTree) {
       if (path === '/care/conversations/manage' || path === '/care/workbench/advance') return deny()
       if (
         section === 'patients' &&
-        ['family', 'memory', 'syncMemory', 'shortage'].includes(body.action)
+        [
+          'family',
+          'memory',
+          'syncMemory',
+          'shortage',
+          'archive',
+          'restore',
+          'rx',
+          'reuse'
+        ].includes(body.action)
       )
         return deny()
       if (
@@ -367,15 +388,12 @@ export function setupPreview(app, state, routeMenuTree) {
         return deny()
       if (path.includes('/import/') || (path === '/care/plans/manage' && body.action !== 'stop'))
         return deny()
-      if (
-        path === '/care/patients/manage' &&
-        ((body.action === 'routine' && !has(803)) || (body.action === 'reuse' && !has(805)))
-      )
-        return deny()
+      if (path === '/care/patients/manage' && body.action === 'routine' && !has(803)) return deny()
       if (path === '/care/patients/recognize' && !has(803)) return deny()
       if (
         path === '/care/patients/intake/save' &&
-        (((body.plan || body.evidence) && !has(803)) ||
+        (body.id ||
+          ((body.plan || body.evidence) && !has(803)) ||
           ((body.primary || body.deviceId || body.scanId) && !has(805)))
       )
         return deny()

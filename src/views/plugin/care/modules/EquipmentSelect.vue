@@ -33,6 +33,11 @@
       >音箱离线，恢复连接后才能同步提醒。</p
     >
     <p v-else-if="!model.primary" class="xz-hint">未绑定音箱时可以保存档案，设备不会收到提醒。</p>
+    <p
+      v-if="model.primary && device(model.primary)?.mini && !device(model.primary)?.patientId"
+      class="xz-warn"
+      >分配给新患者后，原小程序绑定将解除。请新患者重新扫码。</p
+    >
     <PrescriptionCamera
       v-if="camera"
       subject="设备码"

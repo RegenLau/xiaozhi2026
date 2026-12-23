@@ -1,30 +1,16 @@
 <template>
-  <div :class="{ 'profile-cols': !planOnly && can(803) }">
-    <div v-if="can(803)">
-      <div class="xz-split">
-        <h2 v-if="planOnly">当前用药</h2>
-        <ElRadioGroup v-else v-model="view" size="default"
-          ><ElRadioButton value="day">{{
-            state.date === state.today ? '今日计划' : '当日计划'
-          }}</ElRadioButton
-          ><ElRadioButton value="plan">全部用药</ElRadioButton></ElRadioGroup
-        >
-        <ElButton
-          v-if="!p.archived"
-          type="primary"
-          link
-          @click="
-            go('plans', {
-              patientId: p.id,
-              mode: view,
-              ...(view === 'day' ? { date: state.date } : {})
-            })
-          "
-          >{{ view === 'day' ? '按日查看' : plan ? '编辑方案' : '设置方案' }} ›</ElButton
-        >
+  <div class="profile-cols">
+    <div class="overview-schedule">
+      <div class="xz-split view-tools">
+        <ElRadioGroup v-model="view" size="default" aria-label="用药范围">
+          <ElRadioButton value="day">{{
+            state.date === state.today ? '今日用药' : '当日用药'
+          }}</ElRadioButton>
+          <ElRadioButton value="plan">全部用药</ElRadioButton>
+        </ElRadioGroup>
+        <ScheduleDate v-if="view === 'day'" :patient-id="p.id" />
       </div>
       <template v-if="view === 'day'">
-        <ScheduleDate class="mt-3" :patient-id="p.id" />
         <div v-for="t in rows" :key="t.id" class="xz-record dose">
           <strong>{{ t.time }}</strong
           ><div
@@ -58,47 +44,44 @@
         <ElEmpty v-if="!plan" description="暂无提醒方案" :image-size="76" />
       </template>
     </div>
-    <div v-if="!planOnly && can(803)">
+    <div>
       <DayTrend v-if="p.week.some((d) => d.due) && !p.archived" :days="p.week" :patient-id="p.id" />
       <ElEmpty v-else description="暂无近 7 天依从率数据" :image-size="64" />
     </div>
   </div>
-  <div v-if="!planOnly && can(809)" class="recent">
-    <div class="xz-split"
-      ><h2>近期对话记录</h2
-      ><ElButton link type="primary" @click="go('conversations', { patientId: p.id })"
-        >查看全部 ›</ElButton
-      ></div
-    >
-    <div v-for="r in recent" :key="r.id" class="xz-record interaction"
-      ><span class="xz-muted">{{ r.at.slice(5, 16) }}</span
-      ><b>{{ r.type }}</b
-      ><span>{{ r.text }}</span></div
-    >
-    <ElEmpty v-if="!recent.length" description="暂无对话记录" :image-size="58" />
-  </div>
-  <div v-if="!can(803) && !can(809)">当前账号可查看基本档案</div>
 </template>
 <script setup lang="ts">
   import { useCare, reminderTone, reminderStatus } from '../model'
   import type { Person } from '../api'
   import ScheduleDate from './ScheduleDate.vue'
   import DayTrend from './DayTrend.vue'
-  const props = defineProps<{ p: Person; planOnly?: boolean }>()
-  const { state, can, tasksFor, schedules, go } = useCare()
-  const view = ref(props.planOnly ? 'plan' : 'day')
+  const props = defineProps<{ p: Person }>()
+  const { state, tasksFor, schedules } = useCare()
+  const route = useRoute()
+  const router = useRouter()
+  const view = computed({
+    get: () =>
+      route.query.medication === 'all' || route.query.section === '提醒方案' ? 'plan' : 'day',
+    set: (mode: string) =>
+      router.replace({
+        path: route.path,
+        query: {
+          ...route.query,
+          section: '患者概览',
+          medication: mode === 'plan' ? 'all' : undefined
+        }
+      })
+  })
   const plan = computed(() => schedules(props.p.id)[0])
   const rows = computed(() => tasksFor(props.p.id))
-  const recent = computed(() =>
-    state.value.conversations
-      .filter((r) => r.patientId === props.p.id)
-      .sort((a, b) => b.at.localeCompare(a.at))
-      .slice(0, 3)
-  )
 </script>
 <style scoped>
-  .dose,
-  .interaction {
+  .view-tools {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .dose {
     display: grid;
     align-items: center;
     gap: 14px;
@@ -112,14 +95,6 @@
     gap: 10px;
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-  .recent {
-    margin-top: 20px;
-    border-top: 1px solid var(--xz-line);
-    padding-top: 18px;
-  }
-  .interaction {
-    grid-template-columns: 118px 90px 1fr;
   }
   :deep(.xz-trend .xz-split) {
     flex-wrap: wrap;

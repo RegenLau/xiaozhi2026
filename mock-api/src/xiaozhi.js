@@ -34,6 +34,12 @@ function deviceRow(d, p) {
   }
 }
 
+export function deviceByMac(c, mac) {
+  const d = c.devices.find((row) => row.mac && row.mac === mac)
+  check(d, '未找到该音箱，请刷新设备列表')
+  return d
+}
+
 export function registerXiaozhi(app, { handle, view, respond, list, schedule, plans }) {
   const read = (path, fn) =>
     app.post(
@@ -80,11 +86,22 @@ export function registerXiaozhi(app, { handle, view, respond, list, schedule, pl
     pending: c.devices.filter((d) => !d.patientId).length
   }))
   read('memory/list', (c, b) => {
-    const d = find(c.devices, b.deviceId)
+    const d = b.macAddress ? deviceByMac(c, b.macAddress) : find(c.devices, b.deviceId)
+    const items = d.patientId ? d.memories : []
+    const { page = 1, pageSize = 10 } = b
+    check(
+      Number.isInteger(page) &&
+        page > 0 &&
+        Number.isInteger(pageSize) &&
+        pageSize > 0 &&
+        pageSize <= 100,
+      '请检查记忆体分页参数'
+    )
     return {
       deviceId: d.id,
       patientId: d.patientId,
-      items: d.patientId ? d.memories : [],
+      items: items.slice((page - 1) * pageSize, page * pageSize),
+      total: items.length,
       readAt: formatDateTime()
     }
   })

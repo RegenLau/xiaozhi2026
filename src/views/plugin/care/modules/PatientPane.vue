@@ -1,5 +1,8 @@
 <template>
-  <section class="patient-pane xz-box">
+  <section
+    class="patient-pane xz-box"
+    :class="{ 'plan-pane': scrollContent, 'with-heading': backTitle }"
+  >
     <aside>
       <div class="choose">
         <div class="xz-split"
@@ -12,7 +15,7 @@
           clearable
         />
       </div>
-      <div class="patient-options">
+      <div ref="options" class="patient-options">
         <button v-for="p in people" :key="p.id" :aria-pressed="p.id === id" @click="select(p.id)">
           <span class="xz-split"
             ><b
@@ -27,22 +30,28 @@
               >{{ !primary(p.id) ? '未绑定' : primary(p.id)?.online ? '在线' : '离线' }}</span
             >
           </span>
-          <small v-if="p.rx || p.archived">{{
-            [p.rx, p.archived ? '已归档' : ''].filter(Boolean).join(' · ')
-          }}</small>
+          <small v-if="p.rx">{{ p.rx }}</small>
           <div class="summary"><slot name="summary" :patient="p" /></div>
         </button>
         <ElEmpty v-if="!people.length" :image-size="60" description="没有匹配患者" />
       </div>
     </aside>
     <div class="patient-content">
-      <div v-if="selected" v-show="inResults" :inert="!inResults">
+      <div v-if="selected" v-show="inResults" :inert="!inResults" class="selected-pane">
         <div class="xz-split banner">
           <div class="xz-line">
             <span :class="['xz-avatar', 'v' + (selected.id % 5)]">{{ selected.name[0] }}</span>
             <div
               ><h2
-                >{{ selected.name }}
+                ><button
+                  type="button"
+                  class="profile-link"
+                  v-if="linkName && can(802)"
+                  title="查看患者档案"
+                  @click="profile(id)"
+                  >{{ selected.name }}</button
+                >
+                <template v-else>{{ selected.name }}</template>
                 <span class="xz-muted">{{
                   [selected.gender, selected.age ? selected.age + ' 岁' : '', selected.rx]
                     .filter(Boolean)
@@ -62,7 +71,7 @@
           </div>
           <div class="xz-line"
             ><slot name="actions" :patient="selected" /><ElButton
-              v-if="can(802)"
+              v-if="can(802) && !linkName"
               link
               type="primary"
               @click="showPatient(id)"
@@ -83,13 +92,13 @@
   import { matchesPatient } from '../services'
   import { Search } from '@element-plus/icons-vue'
   import { useCare } from '../model'
-  const { state, can, primary, showPatient, grid } = useCare()
+  const { state, can, primary, showPatient, profile, grid, backTitle } = useCare()
   const route = useRoute(),
     router = useRouter()
-  const props = defineProps<{ includeArchived?: boolean; order?: number[] }>()
+  const props = defineProps<{ linkName?: boolean; scrollContent?: boolean; order?: number[] }>()
   const keyword = toRef(grid, 'keyword')
   const candidates = computed(() => {
-    const rows = state.value.patients.filter((p) => props.includeArchived || !p.archived)
+    const rows = state.value.patients.filter((p) => !p.archived)
     if (props.order) {
       const ranks = new Map(props.order.map((id, i) => [id, i]))
       rows.sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity))
@@ -107,6 +116,18 @@
   )
   // 隐藏不匹配的详情，保留工作区和它的未保存修改拦截器。
   const inResults = computed(() => people.value.some((p) => p.id === id.value))
+  const options = ref<HTMLElement>()
+  function revealSelected() {
+    const list = options.value
+    const item = list?.querySelector<HTMLElement>('button[aria-pressed="true"]')
+    if (!list || !item) return
+    const bounds = list.getBoundingClientRect()
+    const row = item.getBoundingClientRect()
+    if (row.top < bounds.top) list.scrollTop += row.top - bounds.top
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom
+  }
+  onMounted(revealSelected)
+  watch([id, keyword, inResults], revealSelected, { flush: 'post' })
   watch(inResults, (show) => {
     if (!show) emit('hidden')
   })
@@ -123,6 +144,50 @@
     grid-template-columns: clamp(238px, 20vw, 300px) minmax(0, 1fr);
     min-height: 610px;
     overflow: hidden;
+  }
+  .profile-link {
+    color: var(--xz-blue);
+    font: inherit;
+    margin-right: 6px;
+  }
+  .profile-link:hover {
+    text-decoration: underline;
+  }
+  .plan-pane {
+    height: max(440px, calc(100dvh - 132px));
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .plan-pane.with-heading {
+    height: max(440px, calc(100dvh - 180px));
+  }
+  .plan-pane aside {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .plan-pane .patient-options {
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+  .plan-pane .patient-content {
+    padding-block: 0;
+    min-height: 0;
+  }
+  .plan-pane .selected-pane {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .plan-pane .banner {
+    flex: none;
+    padding-top: 18px;
+  }
+  .banner > .xz-line:first-child {
+    flex: 1;
+    min-width: 205px;
+    overflow-wrap: anywhere;
   }
   aside {
     border-right: 1px solid var(--xz-line);

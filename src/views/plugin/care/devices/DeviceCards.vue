@@ -40,16 +40,13 @@
       }}</small>
       <footer class="xz-split">
         <ElButton type="primary" link @click="showDevice(d.id)">详情</ElButton>
+        <ElButton link type="primary" @click="ui.testDevice = d.id">测试</ElButton>
         <ElButton
           link
-          type="primary"
-          :disabled="busy || !d.online"
-          @click="save('devices/manage', { action: 'test', id: d.id }, '连通测试已完成')"
-          >连通测试</ElButton
+          :type="d.patientId ? 'danger' : 'primary'"
+          @click="binding(d.patientId, d.patientId ? 0 : d.id)"
+          >{{ d.patientId ? '解绑设备' : '分配' }}</ElButton
         >
-        <ElButton link type="primary" @click="binding(d.patientId, d.patientId ? 0 : d.id)">{{
-          d.patientId ? '管理绑定' : '分配'
-        }}</ElButton>
         <ElButton link type="primary" v-if="d.patientId" @click="emit('replace', d)">换机</ElButton>
         <ElButton link type="primary" v-else @click="editDevice(d.id)">编辑</ElButton>
       </footer>
@@ -63,8 +60,7 @@
   import type { Device } from '../api'
   const props = defineProps<{ ids: number[] }>()
   const emit = defineEmits<{ replace: [device: Device] }>()
-  const { device, person, can, showDevice, showPatient, binding, save, busy, editDevice } =
-    useCare()
+  const { device, person, can, showDevice, showPatient, binding, ui, editDevice } = useCare()
   const devices = computed(() => props.ids.map((id) => device(id)).filter((d): d is Device => !!d))
   const primary = (d: Device) => !!d.patientId && person(d.patientId)?.primary === d.id
   const status = (d: Device) => {

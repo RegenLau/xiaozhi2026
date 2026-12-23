@@ -133,6 +133,7 @@ export function useCarePage() {
     })
   }
   const ui = reactive({
+    testDevice: 0,
     miniDevice: 0,
     memoryDevice: 0,
     stockId: 0,
@@ -146,7 +147,7 @@ export function useCarePage() {
     drawer: false,
     drawerTab: '档案',
     patientId: 0,
-    intake: null as { deviceId: number; patientId: number } | null,
+    intake: null as { deviceId: number } | null,
     editing: false,
     editId: 0,
     replaceId: 0,
@@ -163,7 +164,7 @@ export function useCarePage() {
     draftId: 0,
     routineId: 0,
     importType: '' as '' | '患者' | '设备',
-    archiveTab: '基本档案',
+    editSection: '基本档案' as '基本档案' | '病史与过敏' | '联系信息',
     planPatient: 0,
     preselected: 0
   })
@@ -238,11 +239,11 @@ export function useCarePage() {
     if (route.path === '/patients' && !route.query.profile) return profile(id)
     Object.assign(ui, { patientId: id, drawerTab: tab, drawer: true })
   }
-  function startIntake(deviceId = 0, patientId = 0) {
-    ui.intake = { deviceId, patientId }
+  function startIntake(deviceId = 0) {
+    ui.intake = { deviceId }
   }
-  function editPatient(id = 0, preselected = 0, archiveTab = '基本档案') {
-    Object.assign(ui, { editing: true, editId: id, preselected, archiveTab })
+  function editPatient(id: number, section: typeof ui.editSection = '基本档案') {
+    Object.assign(ui, { editing: true, editId: id, editSection: section })
   }
   function binding(id: number, preselected = 0) {
     Object.assign(ui, { replaceId: 0, bind: true, bindId: id, preselected })
@@ -347,41 +348,28 @@ export function useCarePage() {
   function relatedTask(id: string) {
     return go('tasks', { date: id.slice(0, 10), taskId: id })
   }
-  async function managePatient(p: Person, action: 'archive' | 'restore' | 'remove') {
-    const title = { archive: '归档患者', restore: '恢复管理', remove: '删除档案' }[action]
-    const impact = [schedules(p.id).length ? '停止后续提醒' : '', p.primary ? '释放绑定音箱' : '']
-      .filter(Boolean)
-      .join('、')
-    if (
-      action !== 'restore' &&
-      !(await confirmAction(
-        '确定' +
-          (action === 'archive' ? '归档' : '删除') +
-          '「' +
-          p.name +
-          '」的档案？' +
-          (impact ? '同时' + impact + '。' : '') +
-          (action === 'archive'
-            ? '历史记录保留，恢复管理后需重新设置设备和提醒。'
-            : '删除后将从患者列表移除，无法在页面恢复。'),
-        title,
-        title
-      ))
-    )
+  async function removePatient(p: Person) {
+    if (p.primary || linked(p.id).length || busy.value) return
+    const stop = schedules(p.id).length ? '删除会同时停止后续提醒。' : ''
+    try {
+      await ElMessageBox.confirm(
+        '确定删除「' + p.name + '」的档案？' + stop + '删除后无法在页面恢复。',
+        '删除档案',
+        {
+          type: 'warning',
+          confirmButtonText: '确认删除',
+          confirmButtonClass: 'el-button--danger',
+          cancelButtonText: '取消',
+          closeOnClickModal: false
+        }
+      )
+    } catch {
       return
-    if (
-      (await save(
-        'patients/manage',
-        { action, id: p.id, release: action !== 'restore' },
-        title + '成功'
-      )) &&
-      action === 'remove' &&
-      route.query.profile
-    )
-      back()
+    }
+    await save('patients/manage', { action: 'remove', id: p.id }, '档案已删除')
   }
   const api = {
-    managePatient,
+    removePatient,
     back,
     backTitle,
     grid,

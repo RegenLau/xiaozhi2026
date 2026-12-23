@@ -109,8 +109,8 @@ test('拍摄处方建档、绑定音箱与用药方案一起保存，校验不�
   await req('patients/recognize', { example: true }, 'POST', 403)
   await req('patients/intake/save', input, 'POST', 403)
 })
-test('手动无设备建档，复诊核对身份后追加处方，原档案不改写且可仅留存处方', async (t) => {
-  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+test('手动无设备建档，小智禁止对已有档案追加处方，旧接口保留身份和重复校验', async (t) => {
+  const { c, req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
   const fields = { ...c.examples.patient, devices: [], primary: 0, rx: '', history: '示例病史' }
   const { savedId: id } = await req('patients/intake/save', fields, 'POST')
   await req('patients/intake/save', fields, 'POST', 422)
@@ -124,6 +124,9 @@ test('手动无设备建档，复诊核对身份后追加处方，原档案不�
     checked: true,
     evidence: { source: '示例处方', original: r.meds, details: r.details }
   }
+  await req('patients/intake/save', input, 'POST', 403)
+  assert.equal((await req('overview')).patients.find((p) => p.id === id).rx, '')
+  await switchTo('scaffold')
   await req('patients/intake/save', { ...input, checked: false }, 'POST', 422)
   await req('patients/intake/save', { ...input, phone: '13900009999' }, 'POST', 422)
   await req('patients/intake/save', input, 'POST')
@@ -483,7 +486,7 @@ test('指标日汇总按明细条件过滤后合并，同人同日多来源不�
   assert.equal((await req(query + '&group=day&keyword=未匹配的名字')).total, 0)
 })
 test('处方归属和接续计划检索，拒绝旧来源合并操作', async (t) => {
-  const { c, req } = await startCareServer(t)
+  const { c, req, switchTo } = await startCareServer(t)
   const v = c.plans[0]
   const next = await req(
     'plans/save',
@@ -491,7 +494,12 @@ test('处方归属和接续计划检索，拒绝旧来源合并操作', async (t
     'POST'
   )
   assert.equal((await req('plans/index?status=未开始')).total, 1)
+  await req('patients/update', { ...c.patients[0], rx: 'NEW-RX' }, 'PUT', 422)
+  await req('patients/manage', { id: 2, action: 'rx', number: 'NEW-RX' }, 'PUT', 403)
+  await req('patients/manage', { id: 2, action: 'reuse', number: 'NEW-RX' }, 'PUT', 403)
+  await switchTo('scaffold')
   await req('patients/manage', { id: 2, action: 'rx', number: v.rx }, 'PUT', 422)
+  await switchTo('R_CARE_ADMIN')
   await req(
     'patients/manage',
     { id: 1, action: 'merge', confirmed: true, choice: '采用来源', sourceId: 1 },
@@ -876,7 +884,7 @@ test('作息调整联动关联时点且保留既有记录，固定时点不改�
   assert.deepEqual(times(fixed, 1), times(c, 1))
   assert.equal(fixed.versions.length, 1)
 })
-test('档案核对多名家属与主要联系人、重复证件及归档保护', async (t) => {
+test('档案校验多名家属与主要联系人、重复证件，禁止归档，仅未绑设备可直接删除', async (t) => {
   const { req, c } = await startCareServer(t)
   const family = [
     { name: '示例家属甲', phone: '13900005501', relation: '女儿', primary: true, bound: true },
@@ -908,15 +916,15 @@ test('档案核对多名家属与主要联系人、重复证件及归档保护',
   assert.equal((await req('patients/index?keyword=' + p.name + '&family=未绑定')).total, 1)
   const manage = (action, id = p.id, code = 200) =>
     req('patients/manage', { id, action }, 'PUT', code)
-  await manage('archive', 1, 422)
-  await manage('remove', p.id, 422)
-  await manage('archive')
-  assert.equal((await req('patients/index?archive=已归档')).total, 1)
-  await req('patients/update', p, 'PUT', 422)
-  await manage('restore')
-  assert.equal((await req('patients/index?archive=已归档')).total, 0)
-  await manage('archive')
+  await manage('archive', 1, 403)
+  await manage('archive', p.id, 403)
+  await manage('restore', p.id, 403)
+  await manage('remove', 1, 422)
+  assert.equal((await req('overview')).revision, changed.revision)
   assert.equal((await manage('remove')).patients.length, c.patients.length)
+  assert.equal((await req('patients/index?keyword=' + p.name)).total, 0)
+  await manage('remove', p.id, 422)
+  await req('patients/update', p, 'PUT', 422)
 })
 test('导入整批校验失败不落半批记录，患者档案、设备台账和识别示例均可回读', async (t) => {
   const { req, c } = await startCareServer(t, 'scaffold')
@@ -1539,6 +1547,11 @@ test('小智原路径按角色过滤，扫码轮询不提前建档，取消后�
   assert.equal((await xz('patient/info', { patient_id })).primary, d.id)
   assert.deepEqual(await xz('patient/medicine-records', { patient_id }), [])
   assert.equal((await xz('patient/list', {})).total, c.patients.length + 1)
+  await xz('patient/delete', { patient_id }, 422)
+  assert.equal((await xz('patient/info', { patient_id })).primary, d.id)
+  await xz('patient/unbind', { id: patient_id })
+  assert.equal((await xz('patient/info', { patient_id })).primary, 0)
+  await xz('patient/unbind', { id: patient_id }, 422)
   const removed = await xz('patient/delete', { patient_id })
   assert.equal(removed.patients.length, c.patients.length)
   assert.equal((await xz('device/list')).find((a) => a.id === d.id).patient, null)
@@ -1559,8 +1572,8 @@ test('小智原路径按角色过滤，扫码轮询不提前建档，取消后�
   await req('devices/bind-code', input, 'POST', 403)
 })
 
-test('多次补充药品后复诊合并原方案，保留当天已执行记录并支持跨月提醒', async (t) => {
-  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+test('多次识别药品，小智禁止追加处方，旧接口保留已执行记录并支持跨月提醒', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
   const p = c.patients[0]
   const old = c.plans.find((v) => v.patientId === p.id)
   const image = 'data:image/jpeg;base64,/9j/2Q=='
@@ -1589,6 +1602,10 @@ test('多次补充药品后复诊合并原方案，保留当天已执行记录�
       meds: [...old.meds, original.meds[1]]
     }
   }
+  await req('patients/intake/save', payload, 'POST', 403)
+  await req('/xiaozhiadmin/app/patient/add', payload, 'POST', 422)
+  assert.equal((await req('overview')).revision, c.revision)
+  await switchTo('scaffold')
   await req(
     'patients/intake/save',
     { ...payload, plan: { ...payload.plan, id: old.id + 1 } },
@@ -1643,13 +1660,16 @@ test('今日多条调整一起生效，冲突、串人和过期提交均不写�
   )
 })
 
-test('归档释放音箱，换绑不转交个人记忆和对话，恢复档案不重启旧提醒', async (t) => {
+test('显式解绑后才可删除，换绑不转交记忆、提醒和对话', async (t) => {
   const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
   const old = c.patients[0]
   const chat = c.conversations.find((r) => r.deviceId === old.primary)
-  const archived = await req('patients/manage', { action: 'archive', id: old.id, release: true })
-  assert.ok(archived.patients.find((p) => p.id === old.id).archived)
-  assert.ok(!archived.tasks.some((r) => r.patientId === old.id && r.status === '待提醒'))
+  await req('patients/manage', { action: 'archive', id: old.id, release: true }, 'PUT', 403)
+  await req('patients/manage', { action: 'remove', id: old.id, release: true }, 'PUT', 422)
+  const released = await req('/xiaozhiadmin/app/patient/unbind', { id: old.id }, 'POST', 0)
+  assert.equal(released.patients.find((p) => p.id === old.id).primary, 0)
+  const pending = released.tasks.filter((r) => r.patientId === old.id && r.status === '待提醒')
+  assert.ok(pending.length && pending.every((r) => !r.deviceId))
   const bound = await req('devices/bind', {
     patientId: 11,
     devices: [old.primary],
@@ -1661,10 +1681,63 @@ test('归档释放音箱，换绑不转交个人记忆和对话，恢复档案�
   assert.deepEqual(await xz('converstation/list', { patient_id: 11 }), [])
   assert.ok((await xz('converstation/list', { patient_id: old.id })).some((r) => r.id === chat.id))
   await req('conversations/export', { ids: [chat.id], patientId: 11 }, 'POST', 422)
-  const restored = await req('patients/manage', { id: old.id, action: 'restore' })
-  assert.equal(restored.patients.find((p) => p.id === old.id).primary, 0)
-  assert.ok(!restored.plans.some((p) => p.patientId === old.id && p.end >= c.today))
-  await xz('patient/delete', { patient_id: old.id })
+  const removed = await xz('patient/delete', { patient_id: old.id })
+  assert.ok(!removed.plans.some((p) => p.patientId === old.id && p.end >= c.today))
+  assert.equal(await xz('patient/info', { patient_id: old.id }), null)
   await req('conversations/export', { ids: [chat.id], patientId: old.id }, 'POST', 422)
   assert.ok(!(await req('overview')).tasks.some((t) => t.patientId === old.id))
+})
+
+test('按音箱 MAC 发送三类测试消息，离线、内容为空和旧版本均拒绝，不产生用药或对话记录', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const xz = (path, body = {}, code = 0) => req('/xiaozhiadmin/app/' + path, body, 'POST', code)
+  const devices = await xz('device/list')
+  const d = devices.find((d) => d.is_online && d.patient)
+  assert.ok(devices.some((d) => d.patient && !d.user_device))
+  assert.ok(devices.some((d) => !d.patient && d.user_device))
+  const input = { mac_address: d.mac_address, message_type: 'custom', content: '一条测试消息' }
+  for (const extra of [
+    { content: '  ' },
+    { message_type: 'other' },
+    { mac_address: 'unknown' },
+    { mac_address: devices.find((d) => !d.is_online).mac_address }
+  ]) {
+    await xz('message/send', { ...input, ...extra }, 422)
+  }
+  assert.equal((await req('overview')).revision, c.revision)
+  for (const message_type of ['custom', 'medicine_reminder', 'follow_up_reminder']) {
+    const saved = await xz('message/send', { ...input, message_type })
+    const test = saved.devices.find((v) => v.id === d.id).lastTest
+    assert.equal(test.messageType, message_type)
+    assert.equal(test.content, input.content)
+    assert.deepEqual(saved.tasks, c.tasks)
+    assert.deepEqual(saved.conversations, c.conversations)
+  }
+  await xz('message/send', { ...input, revision: c.revision }, 422)
+  await switchTo('R_DEVICE')
+  const spare = devices.find((d) => d.is_online && !d.patient)
+  await xz('message/send', { ...input, mac_address: spare.mac_address })
+  await xz('patient/delete', { patient_id: d.patient.id }, 403)
+  await xz('patient/unbind', { id: d.patient.id })
+  assert.equal((await xz('device/list')).find((v) => v.id === d.id).patient, null)
+})
+test('按音箱分页读取记忆，按节点清除单条，串设备和重复清除均拒绝', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+  const xz = (path, body, code = 0) => req('/xiaozhiadmin/app/memory/' + path, body, 'POST', code)
+  const [d, other] = c.devices.filter((v) => v.patientId && v.memories.length >= 2)
+  const query = { mac_address: d.mac, page_size: 1 }
+  const first = await xz('list', { ...query, page: 1 })
+  const second = await xz('list', { ...query, page: 2 })
+  assert.equal(first.total, d.memories.length)
+  assert.equal(first.items.length, 1)
+  assert.equal(second.items[0].content, d.memories[1])
+  const target = { mac_address: d.mac, memory_node_id: first.items[0].id }
+  await xz('list', { ...query, page: 0 }, 422)
+  await xz('delete', { ...target, mac_address: other.mac }, 422)
+  await xz('delete', target)
+  await xz('delete', target, 422)
+  const after = await xz('list', query)
+  assert.equal(after.total, first.total - 1)
+  assert.deepEqual(after.items, second.items)
+  assert.equal((await xz('list', { mac_address: other.mac })).total, other.memories.length)
 })

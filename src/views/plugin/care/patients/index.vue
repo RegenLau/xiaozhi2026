@@ -34,11 +34,10 @@
             >新增患者</ElButton
           >
         </template>
-        <ElTableColumn label="患者信息" :min-width="columnWidth(172, 152, 146)" fixed="left">
+        <ElTableColumn label="患者信息" :min-width="columnWidth(172, 152, 140)" fixed="left">
           <template #default="{ row }">
             <div class="patient-identity">
               <PersonLabel :id="row.id" :detail="row.rx" :hide-detail="!row.rx" />
-              <span v-if="row.archived" class="xz-muted">已归档</span>
             </div>
           </template>
         </ElTableColumn>
@@ -49,7 +48,7 @@
         <ElTableColumn label="手机号" :min-width="columnWidth(136, 114, 106)">
           <template #default="{ row }">{{ maskPhone(row.phone) }}</template>
         </ElTableColumn>
-        <ElTableColumn v-if="can(805)" label="绑定设备" :min-width="columnWidth(130, 112, 104)">
+        <ElTableColumn v-if="can(805)" label="绑定设备" :min-width="columnWidth(130, 106, 100)">
           <template #default="{ row }">
             <span
               v-if="row.boundDevices?.[0]"
@@ -80,49 +79,20 @@
           >
         </ElTableColumn>
         <ElTableColumn prop="pharmacist" label="管理药师" :min-width="columnWidth(94, 80, 74)" />
-        <ElTableColumn label="操作" fixed="right" :width="columnWidth(206, 174, 174)">
+        <ElTableColumn label="操作" fixed="right" :width="columnWidth(202, 182, 176)">
           <template #default="{ row }">
             <div class="row-actions">
               <ElButton link type="primary" @click="profile(row.id)">详情</ElButton>
-              <ElButton
-                v-if="!row.archived && can(803)"
-                link
-                type="primary"
-                @click="patientPlan(row.id).open()"
+              <ElButton v-if="can(803)" link type="primary" @click="patientPlan(row.id).open()"
                 >提醒方案</ElButton
               >
-              <ElDropdown trigger="click" placement="bottom-end">
-                <ElButton link type="primary">更多⌄</ElButton>
-                <template #dropdown
-                  ><ElDropdownMenu>
-                    <template v-if="!row.archived">
-                      <ElDropdownItem @click="editPatient(row.id)">编辑档案</ElDropdownItem>
-                      <ElDropdownItem v-if="can(803)" @click="startIntake(0, row.id)"
-                        >追加处方</ElDropdownItem
-                      >
-                      <ElDropdownItem v-if="can(805)" @click="binding(row.id)">{{
-                        row.primary ? '管理绑定设备' : '绑定设备'
-                      }}</ElDropdownItem>
-                      <ElDropdownItem
-                        v-if="can(805) && primary(row.id) && !primary(row.id)?.mini"
-                        @click="ui.miniDevice = row.primary"
-                        >扫码绑定小程序用户</ElDropdownItem
-                      >
-                      <ElDropdownItem divided @click="managePatient(row, 'archive')"
-                        >归档患者</ElDropdownItem
-                      >
-                    </template>
-                    <template v-else>
-                      <ElDropdownItem @click="managePatient(row, 'restore')"
-                        >恢复管理</ElDropdownItem
-                      >
-                    </template>
-                    <ElDropdownItem divided @click="managePatient(row, 'remove')"
-                      >删除档案</ElDropdownItem
-                    >
-                  </ElDropdownMenu></template
-                >
-              </ElDropdown>
+              <ElButton
+                v-if="!row.primary && !row.boundDevices?.length"
+                link
+                type="danger"
+                @click="removePatient(row)"
+                >删除档案</ElButton
+              >
             </div>
           </template>
         </ElTableColumn>
@@ -144,27 +114,15 @@
   const narrow = useMediaQuery('(max-width: 1279px)')
   const columnWidth = (regular: number, medium: number, small: number) =>
     narrow.value ? small : compact.value ? medium : regular
-  const {
-    state,
-    grid,
-    startIntake,
-    patientPlan,
-    restored,
-    can,
-    profile,
-    primary,
-    editPatient,
-    managePatient,
-    ui,
-    binding
-  } = useCarePage()
+  const { state, grid, startIntake, patientPlan, restored, can, profile, removePatient } =
+    useCarePage()
   const route = useRoute()
   const id = computed(() => Number(route.query.profile) || 0)
   const filters = reactive({
     status: '',
     online: '',
     focus: '',
-    archive: String(route.query.archive || '管理中'),
+    archive: '管理中',
     management: '',
     risk: String(route.query.risk || '')
   })
@@ -172,7 +130,6 @@
   watch(
     () => filters.management,
     (value) => {
-      filters.archive = value === '已归档' ? '已归档' : '管理中'
       if (value) Object.assign(filters, { risk: '', focus: '' })
     }
   )
@@ -184,18 +141,17 @@
     () =>
       [
         ...(can(805) ? deviceFilters : []),
-        { key: 'management', name: '患者状态', choices: ['正常', '关注', '已归档'] }
+        { key: 'management', name: '患者状态', choices: ['正常', '关注'] }
       ] as const
   )
 
-  function setFilter(status = '', focus = '', risk = '', archive = '管理中') {
+  function setFilter(status = '', focus = '', risk = '') {
     Object.assign(filters, {
       status,
       focus,
       risk,
-      archive,
       online: '',
-      management: archive === '已归档' ? '已归档' : ''
+      management: ''
     })
   }
   const summaries = computed(() => {
@@ -227,7 +183,7 @@
         title: '重点关注',
         count: people.filter((p) => !p.archived && p.focus).length,
         selected: !!filters.focus,
-        action: () => setFilter('', '1', '', '管理中')
+        action: () => setFilter('', '1')
       },
       ...(can(803)
         ? [
@@ -239,13 +195,7 @@
             }
           ]
         : []),
-      ...(can(805) ? deviceSummaries : []),
-      {
-        title: '已归档',
-        count: people.filter((p) => p.archived).length,
-        selected: filters.archive === '已归档',
-        action: () => setFilter('', '', '', '已归档')
-      }
+      ...(can(805) ? deviceSummaries : [])
     ]
   })
   const activeTab = computed(() => summaries.value.find((v) => v.selected))
@@ -254,7 +204,7 @@
   .row-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 9px;
   }
   .row-actions :deep(.el-button + .el-button) {
     margin-left: 0 !important;

@@ -2,7 +2,6 @@
   <div class="mini-bind">
     <QrcodeVue v-if="code" :size="148" :value="code" />
     <div>
-      <b>扫码绑定小程序用户</b>
       <p v-if="error" class="xz-warn">绑定码已失效或暂时无法读取，请重新出示。</p>
       <p v-else-if="code" role="status" class="xz-hint">等待患者扫码，扫码后自动更新</p>
       <p v-else class="xz-hint">正在获取绑定码…</p>

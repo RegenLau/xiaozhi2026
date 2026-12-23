@@ -145,7 +145,6 @@
   import PrescriptionCamera from './PrescriptionCamera.vue'
   const props = defineProps<{
     preview?: IntakeRecognition & { image?: string }
-    target: number
     routine: string[]
   }>()
   const emit = defineEmits<{
@@ -213,8 +212,7 @@
         type: 'image/jpeg',
         image,
         kind: kind.value,
-        used: meds.value.map((m) => m.name),
-        patientId: props.target || undefined
+        used: meds.value.map((m) => m.name)
       })
       if (kind.value === 'prescription') emit('read', { ...result, image, source })
       else {

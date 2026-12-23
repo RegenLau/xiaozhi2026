@@ -208,7 +208,14 @@ export function createCareState() {
       mini: d.kind === '音箱' && ((!!d.patientId && d.id !== 2) || d.id === 11),
       wifi: d.online ? '信号良好' : '未连接',
       battery: d.battery ?? 92 - d.id * 3,
-      memories: d.kind === '音箱' && d.patientId ? ['播报音量适中', '偏好普通话播报'] : [],
+      memories:
+        d.kind === '音箱' && d.patientId
+          ? ['播报音量适中', '偏好普通话播报'].map((content, i) => ({
+              id: String(d.id * 1000 + 1 + i),
+              content,
+              updatedAt: d.bound + (i ? ' 09:35' : ' 09:42')
+            }))
+          : [],
       log: d.patientId ? [{ patientId: d.patientId, at: d.bound, text: '首次绑定' }] : [],
       lastAction: ''
     })

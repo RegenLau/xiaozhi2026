@@ -1,4 +1,4 @@
-import { registerXiaozhi, xzPath, fromWire } from './xiaozhi.js'
+import { registerXiaozhi, xzPath, fromWire, deviceByMac } from './xiaozhi.js'
 import {
   initFlow,
   note,
@@ -215,6 +215,9 @@ function seedHistory(c) {
   return history
 }
 
+function deviceSummary(d) {
+  return { ...d, memories: d.memories.map((item) => item.content) }
+}
 function snapshot(c, date, access) {
   check(dayOk(date), '请选择有效日期')
   const {
@@ -255,7 +258,7 @@ function snapshot(c, date, access) {
     patients: patients
       .filter((p) => !p.deleted)
       .map((p) => ({ ...p, week: summarize(p.id), risk: !p.archived && alarms.has(p.id) })),
-    devices,
+    devices: devices.map(deviceSummary),
     staff,
     routine,
     catalog,
@@ -331,11 +334,19 @@ function bind(c, patientId, ids, primary) {
         bound: '',
         mini: false,
         memoryRead: '',
+        lastTest: undefined,
         memories: [],
         lastAction: ''
       })
     } else if (!d.patientId && ids.includes(d.id)) {
-      Object.assign(d, { patientId: p.id, bound: c.today, mini: false, memories: [] })
+      Object.assign(d, {
+        patientId: p.id,
+        bound: c.today,
+        mini: false,
+        memories: [],
+        lastTest: undefined,
+        lastAction: ''
+      })
       logDevice(d, p.id, '绑定设备')
       d.periods.push({ patientId: p.id, start: c.today + ' ' + c.clock + ':59', end: '' })
       note(c, p.id, c.operator, '绑定 ' + d.code)
@@ -638,32 +649,16 @@ function patientAction(c, b) {
     p.archived = false
     return
   }
-  if (b.release && ['archive', 'remove'].includes(b.action)) {
-    check(!p.archived || b.action === 'remove', '该患者已归档')
-    if (!p.archived) {
-      if (p.primary) bind(c, p.id, [], 0)
-      for (const plan of c.plans.filter((v) => v.patientId === p.id && v.end >= c.today))
-        closePlan(c, plan, shiftDay(c.today, -1), '患者退出管理')
-    }
-    p.archived = true
-    p.deleted = b.action === 'remove'
-    p.updated = formatDateTime()
-    note(c, p.id, b.actor, p.deleted ? '删除档案' : '归档患者')
-    return
-  }
   if (b.action === 'remove') {
     check(
-      p.archived &&
-        !p.pastBindings?.length &&
-        ![...c.health, ...c.messages, ...c.conversations, ...c.shortages, ...c.memoryNodes].some(
-          (r) => r.patientId === p.id
-        ) &&
-        !c.plans.some((v) => v.patientId === p.id) &&
-        !Object.values(c.history).some((t) => t.patientId === p.id) &&
-        !c.devices.some((d) => d.log.some((v) => v.patientId === p.id)),
-      '仅可删除无业务记录的已归档患者'
+      !p.primary && !c.devices.some((d) => d.patientId === p.id),
+      '请先解绑患者的设备，再删除档案'
     )
+    for (const plan of c.plans.filter((v) => v.patientId === p.id && v.end >= c.today))
+      closePlan(c, plan, shiftDay(c.today, -1), '删除患者档案')
     p.deleted = true
+    p.updated = formatDateTime()
+    note(c, p.id, b.actor, '删除档案')
     return
   }
   activePatient(c, p.id)
@@ -1184,8 +1179,18 @@ function deviceAction(c, b) {
     d.mini = !d.mini
     logDevice(d, d.patientId, d.mini ? '扫码绑定小程序' : '解除小程序绑定')
   } else if (b.action === 'test') {
-    check(d.online, '请先恢复设备连接')
-    d.lastAction = '连通测试通过 · ' + formatDateTime()
+    const kinds = {
+      medicine_reminder: '用药提醒',
+      follow_up_reminder: '复诊提醒',
+      custom: '自定义内容'
+    }
+    check(Object.hasOwn(kinds, b.messageType), '请选择测试类型')
+    check(typeof b.content === 'string' && b.content.trim(), '请输入要下发的测试内容')
+    check(d.online, '音箱离线，未能下发测试内容，请在设备上线后重试')
+    const at = formatDateTime()
+    d.lastTest = { messageType: b.messageType, content: b.content.trim(), at }
+    d.lastAction = kinds[b.messageType] + '测试已下发 · ' + at
+    logDevice(d, d.patientId, d.lastAction)
   } else if (b.action === 'upgrade') {
     check(d.online, '请先恢复设备连接')
     const version = '2.4.0'
@@ -1197,7 +1202,9 @@ function deviceAction(c, b) {
     d.memoryRead = formatDateTime()
   } else if (b.action === 'forget') {
     check(
-      Number.isInteger(b.index) && typeof b.text === 'string' && d.memories[b.index] === b.text,
+      Number.isInteger(b.index) &&
+        typeof b.text === 'string' &&
+        d.memories[b.index]?.content === b.text,
       '记忆已变化，请重新查看'
     )
     d.memories.splice(b.index, 1)
@@ -1251,15 +1258,17 @@ function list(c, section, q, access) {
       }))
     }
   } else if (section === 'devices') {
-    rows = c.devices.filter(
-      (d) =>
-        match(q.keyword, d.code, d.sn, d.mac, d.alias, person(d.patientId)?.name) &&
-        (!q.kind || q.kind === d.kind) &&
-        status(d.online ? '在线' : '离线') &&
-        (!q.mini || q.mini === (d.mini ? '已绑定' : '未绑定')) &&
-        (!q.category || q.category === (!d.patientId ? '待分配' : d.online ? '在线' : '离线')) &&
-        (!q.bound || q.bound === (d.patientId ? '已绑定' : '待分配'))
-    )
+    rows = c.devices
+      .filter(
+        (d) =>
+          match(q.keyword, d.code, d.sn, d.mac, d.alias, person(d.patientId)?.name) &&
+          (!q.kind || q.kind === d.kind) &&
+          status(d.online ? '在线' : '离线') &&
+          (!q.mini || q.mini === (d.mini ? '已绑定' : '未绑定')) &&
+          (!q.category || q.category === (!d.patientId ? '待分配' : d.online ? '在线' : '离线')) &&
+          (!q.bound || q.bound === (d.patientId ? '已绑定' : '待分配'))
+      )
+      .map(deviceSummary)
   } else if (section === 'tasks') {
     const follow = q.period ? followUps(c) : []
     const late = (t) => followPeriod(c, t) === '已逾期'
@@ -1526,13 +1535,33 @@ export function registerCare(app, state) {
         (req) => {
           const input = endpoint ? fromWire(req.body || {}) : req.body
           const b = { ...input, actor: req.careActor || '系统管理员' }
+          if (path === 'patients/update' && req.carePreview) {
+            const patient = activePatient(scoped(state.care, req), b.id)
+            check(b.rx == null || b.rx === patient.rx, '编辑档案不能更改处方')
+            b.rx = patient.rx
+          }
           if (endpoint === 'patient/delete')
-            Object.assign(b, { id: input.patientId, release: true, action: 'remove' })
+            Object.assign(b, { id: input.patientId, action: 'remove' })
           if (endpoint === 'patient/add')
             check(!b.id && (!b.scanId || b.ticket), '请重新选择患者或扫码')
-          if (b.release && req.careAccess) {
+          if (endpoint === 'patient/unbind') {
+            const patient = activePatient(scoped(state.care, req), input.id)
+            check(patient.primary, '该患者没有绑定音箱')
+            Object.assign(b, { patientId: patient.id, devices: [], primary: 0 })
+            delete b.id
+          }
+          if (endpoint === 'message/send' || endpoint === 'memory/delete') {
+            const d = deviceByMac(scoped(state.care, req), input.macAddress)
+            b.id = d.id
+            if (endpoint === 'message/send') b.action = 'test'
+            else {
+              const index = d.memories.findIndex((node) => node.id === input.memoryNodeId)
+              check(index >= 0 && d.patientId, '记忆已变化，请刷新后重试')
+              Object.assign(b, { action: 'forget', index, text: d.memories[index].content })
+            }
+          }
+          if (path === 'patients/manage' && b.action === 'remove' && req.careAccess) {
             const p = find(scoped(state.care, req).patients, b.id)
-            check(!p.primary || req.careAccess.includes(805), '无设备解绑权限')
             check(
               !state.care.plans.some((v) => v.patientId === p.id && v.end >= state.care.today) ||
                 req.careAccess.includes(803),
@@ -1758,7 +1787,11 @@ export function registerCare(app, state) {
   write('post', 'patients/intake/save', saveIntake)
   write('post', 'patients/save', (c, b) => patientWrite(c, b, true))
   write('put', 'patients/update', (c, b) => patientWrite(c, b, false))
-  write('put', 'devices/bind', (c, b) => bind(c, b.patientId, b.devices, b.primary))
+  const updateBinding = (c, b) => bind(c, b.patientId, b.devices, b.primary)
+  write('put', 'devices/bind', updateBinding)
+  write('post', 'devices/bind', updateBinding, 'patient/unbind')
+  write('post', 'devices/manage', deviceAction, 'message/send')
+  write('post', 'devices/manage', deviceAction, 'memory/delete')
   write('post', 'devices/save', (c, b) => deviceWrite(c, b, false))
   write('put', 'devices/update', (c, b) => deviceWrite(c, b, true))
   write('delete', 'devices/destroy', (c, b) => {

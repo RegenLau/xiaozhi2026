@@ -8,7 +8,6 @@
             <div class="patient-name">
               <b class="profile-name">{{ p.name }}</b>
               <button
-                v-if="!p.archived"
                 class="favorite"
                 :class="{ marked: p.focus }"
                 :aria-pressed="p.focus"
@@ -19,7 +18,6 @@
               >
                 <ElIcon><StarFilled v-if="p.focus" /><Star v-else /></ElIcon>
               </button>
-              <span v-else class="xz-tag gray">已归档</span>
               <span>{{ p.gender }} · {{ p.age }} 岁</span>
               <span>{{ maskPhone(p.phone) }}</span>
               <span>管理药师 {{ p.pharmacist }}</span>
@@ -35,46 +33,14 @@
           </div>
         </div>
         <div class="xz-line profile-actions">
-          <template v-if="!p.archived">
-            <ElButton @click="editPatient(id)">编辑档案</ElButton>
-            <ElButton v-if="can(803)" type="primary" @click="patientPlan(id).open()">{{
-              schedules(id).length ? '编辑提醒方案' : '设置提醒方案'
-            }}</ElButton>
-          </template>
-          <ElButton v-else type="primary" @click="managePatient(p, 'restore')">恢复管理</ElButton>
-          <ElDropdown trigger="click">
-            <ElButton
-              >更多<ElIcon class="ml-1"><ArrowDown /></ElIcon
-            ></ElButton>
-            <template #dropdown>
-              <ElDropdownMenu>
-                <ElDropdownItem v-if="can(803) && !p.archived" @click="startIntake(0, id)"
-                  >追加处方</ElDropdownItem
-                >
-                <ElDropdownItem v-if="can(809)" @click="go('conversations', { patientId: id })"
-                  >对话记录</ElDropdownItem
-                >
-                <ElDropdownItem v-if="!p.archived && can(805)" @click="binding(id)">{{
-                  speaker ? '管理绑定设备' : '绑定设备'
-                }}</ElDropdownItem>
-                <ElDropdownItem
-                  v-if="speaker && !speaker.mini && !p.archived"
-                  @click="ui.miniDevice = speaker.id"
-                  >扫码绑定小程序用户</ElDropdownItem
-                >
-                <ElDropdownItem v-if="!p.archived" divided @click="managePatient(p, 'archive')"
-                  >归档患者</ElDropdownItem
-                >
-                <ElDropdownItem divided @click="managePatient(p, 'remove')"
-                  >删除档案</ElDropdownItem
-                >
-              </ElDropdownMenu>
-            </template>
-          </ElDropdown>
+          <ElButton @click="editPatient(id)">编辑档案</ElButton>
+          <ElButton v-if="can(803)" type="primary" @click="patientPlan(id).open()">{{
+            schedules(id).length ? '编辑提醒方案' : '设置提醒方案'
+          }}</ElButton>
         </div>
       </div>
       <div v-if="can(803) || can(805)" class="profile-metrics">
-        <button v-if="can(803)" :disabled="p.archived" @click="go('plans', { patientId: id })"
+        <button v-if="can(803)" @click="go('plans', { patientId: id })"
           ><small>今日提醒</small
           ><b v-if="today.length"
             >已完成 {{ today.filter((t) => t.status === '已服用').length }} /
@@ -84,104 +50,106 @@
         <div v-if="can(803)"
           ><small>近 7 天依从率</small><b>{{ currentRatio(p) }}</b></div
         >
-        <button
-          v-if="can(805)"
-          :disabled="p.archived"
-          @click="speaker ? showDevice(speaker.id) : binding(id)"
-        >
+        <button v-if="can(805)" @click="speaker ? showDevice(speaker.id) : binding(id)">
           <small>绑定设备</small><b>{{ speaker?.code || '绑定音箱' }}</b>
           <span v-if="speaker" :class="['xz-dot', speaker.online ? 'green' : 'orange']">{{
             speaker.online ? '在线' : '离线'
           }}</span>
         </button>
-        <div v-if="can(805)"
-          ><small>音箱最后活跃</small><b>{{ speaker?.heartbeat || '—' }}</b></div
-        >
+        <div v-if="can(805)">
+          <small>小程序绑定</small>
+          <b v-if="!speaker">—</b>
+          <b v-else-if="speaker.mini">已绑定</b>
+          <template v-else>
+            <b>未绑定</b>
+            <ElButton link type="primary" @click="ui.miniDevice = speaker.id">出示绑定码</ElButton>
+          </template>
+        </div>
       </div>
     </section>
     <div class="xz-box profile-content mt-4">
       <ElTabs v-model="tab">
-        <ElTabPane name="患者概览" label="患者概览"><PatientOverview :p="p" /></ElTabPane>
-        <ElTabPane v-if="can(803)" name="提醒方案" label="提醒方案">
-          <PatientOverview :p="p" plan-only />
-          <div class="mt-6">
-            <div class="xz-split"
-              ><h2>处方记录</h2>
-              <ElButton v-if="!p.archived" type="primary" link @click="startIntake(0, id)"
-                >追加处方</ElButton
-              ></div
+        <ElTabPane v-if="can(803)" name="患者概览" label="患者概览">
+          <PatientOverview :p="p" />
+        </ElTabPane>
+        <ElTabPane v-if="can(803)" name="处方记录" label="处方记录" lazy>
+          <PatientRecords :p="p" mode="rx" />
+        </ElTabPane>
+        <ElTabPane v-if="can(809)" name="对话记录" label="对话记录" lazy>
+          <div class="xz-split">
+            <h2>近期对话</h2>
+            <ElButton link type="primary" @click="go('conversations', { patientId: id })"
+              >查看全部 ›</ElButton
             >
-            <small v-if="!prescriptions.length">暂无处方记录</small>
-            <div v-for="r in prescriptions" :key="r.number" class="xz-record xz-split">
-              <span>{{ r.number }} · {{ displayLabel(r.source) }} · {{ r.at }}</span
-              ><PrescriptionLink :id="id" :number="r.number" />
-            </div>
           </div>
+          <div v-for="r in recent" :key="r.id" class="xz-record interaction">
+            <span class="xz-muted">{{ r.at.slice(0, 16) }}</span>
+            <b>{{ r.type }}</b>
+            <span>{{ r.text }}</span>
+          </div>
+          <ElEmpty v-if="!recent.length" description="暂无对话记录" :image-size="76" />
         </ElTabPane>
         <ElTabPane label="基本档案" name="基本档案" lazy>
           <div class="profile-cols">
             <div>
               <h2>基本信息</h2>
               <dl class="xz-facts">
-                <dt>管理药师</dt><dd>{{ p.pharmacist }}</dd
-                ><dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>年龄</dt><dd>{{ p.age }} 岁</dd>
-                <dt>首次接诊</dt><dd>{{ p.firstPharmacist || '—' }}</dd
-                ><dt>处方编号</dt><dd>{{ p.rx || '未关联' }}</dd> <dt>建档来源</dt
-                ><dd>{{ displayLabel(p.source) }}</dd
-                ><dt>建档日期</dt><dd>{{ p.created }}</dd> <dt>更新时间</dt
-                ><dd>{{ p.updated || p.created }}</dd>
-              </dl>
-              <div class="xz-split mt-6"
-                ><h2>病史与过敏</h2
-                ><ElButton
-                  v-if="!p.archived"
-                  type="primary"
-                  link
-                  @click="editPatient(id, 0, '病史与过敏')"
-                  >编辑</ElButton
-                ></div
-              >
-              <dl class="xz-facts medical-history">
-                <dt>诊断</dt><dd>{{ p.diagnosis || '未填写' }}</dd> <dt>慢病史</dt
-                ><dd>{{ [p.history, p.past].filter(Boolean).join('、') || '未填写' }}</dd>
-                <dt>过敏史</dt><dd>{{ p.allergy || '未填写' }}</dd>
+                <dt>管理药师</dt><dd>{{ p.pharmacist }}</dd> <dt>首次接诊</dt
+                ><dd>{{ p.firstPharmacist || '—' }}</dd> <dt>手机号</dt><dd>{{ p.phone }}</dd
+                ><dt>年龄</dt><dd>{{ p.age }} 岁</dd> <dt>处方编号</dt
+                ><dd>{{ p.rx || '未关联' }}</dd> <dt>建档来源</dt
+                ><dd>{{ displayLabel(p.source) }}</dd> <dt>建档日期</dt><dd>{{ p.created }}</dd>
+                <dt>更新时间</dt><dd>{{ p.updated || p.created }}</dd>
+                <template v-if="can(805) && speaker"
+                  ><dt>绑定日期</dt><dd>{{ speaker.bound || '—' }}</dd
+                  ><dt>最后活跃</dt><dd>{{ speaker.heartbeat || '—' }}</dd></template
+                >
               </dl>
             </div>
             <div>
-              <div class="xz-split"
-                ><b>联系信息</b
-                ><ElButton
-                  v-if="!p.archived"
-                  type="primary"
-                  plain
-                  @click="editPatient(id, 0, '联系人')"
-                  >管理联系人</ElButton
-                ></div
-              >
-              <div class="xz-record xz-split" v-for="(f, i) in p.family" :key="i"
-                ><div class="xz-line"
-                  ><b>{{ f.name }}</b
-                  ><span>{{ f.relation }} {{ f.phone }}</span></div
-                ></div
-              ><ElEmpty v-if="!p.family.length" description="暂无联系人" :image-size="64" />
-              <div class="xz-split mt-6"
-                ><h2>日常作息</h2
-                ><ElButton
-                  v-if="!p.archived && can(803)"
-                  type="primary"
-                  link
-                  @click="ui.routineId = p.id"
+              <div class="xz-split">
+                <h2>日常作息</h2>
+                <ElButton v-if="can(803)" type="primary" link @click="ui.routineId = p.id"
                   >调整作息</ElButton
-                ></div
-              >
-              <div class="xz-routine mt-3"
-                ><div v-for="(m, i) in mealLabels" :key="m"
+                >
+              </div>
+              <div class="xz-routine mt-3">
+                <div v-for="(m, i) in mealLabels" :key="m"
                   ><small>{{ m }}</small
                   ><b>{{ p.routine[i] }}</b></div
-                ></div
-              >
+                >
+              </div>
             </div>
           </div>
+        </ElTabPane>
+        <ElTabPane label="病史与过敏" name="病史与过敏" lazy>
+          <div class="xz-split">
+            <h2>病史与过敏</h2>
+            <ElButton type="primary" plain @click="editPatient(id, '病史与过敏')"
+              >编辑病史与过敏</ElButton
+            >
+          </div>
+          <dl class="xz-facts medical-history">
+            <dt>过敏史及反应</dt
+            ><dd :class="{ allergy: p.allergy }">{{ p.allergy || '未填写' }}</dd> <dt>诊断</dt
+            ><dd>{{ p.diagnosis || '未填写' }}</dd> <dt>慢病史</dt
+            ><dd>{{ p.history || '未填写' }}</dd> <dt>既往史</dt><dd>{{ p.past || '未填写' }}</dd>
+          </dl>
+        </ElTabPane>
+        <ElTabPane label="联系信息" name="联系信息" lazy>
+          <div class="xz-split">
+            <h2>患者本人 · {{ p.phone }}</h2>
+            <ElButton type="primary" plain @click="editPatient(id, '联系信息')"
+              >管理联系人</ElButton
+            >
+          </div>
+          <div class="xz-record contact" v-for="f in p.family" :key="f.phone">
+            <b>{{ f.name }}</b
+            ><span>{{ f.relation }}</span
+            ><span>{{ f.phone }}</span>
+            <span v-if="f.primary" class="xz-tag blue">主要联系人</span>
+          </div>
+          <ElEmpty v-if="!p.family.length" description="暂无联系人" :image-size="76" />
         </ElTabPane>
       </ElTabs>
     </div>
@@ -189,11 +157,11 @@
   <ElEmpty v-else description="未找到该患者档案" />
 </template>
 <script setup lang="ts">
-  import { ArrowDown, Star, StarFilled, WarningFilled } from '@element-plus/icons-vue'
+  import { Star, StarFilled, WarningFilled } from '@element-plus/icons-vue'
   import { displayLabel } from '../services'
   import { useCare, maskPhone, currentRatio, mealLabels } from '../model'
   import PatientOverview from './PatientOverview.vue'
-  import PrescriptionLink from './PrescriptionLink.vue'
+  import PatientRecords from './PatientRecords.vue'
   const props = defineProps<{ id: number }>()
   const {
     state,
@@ -203,30 +171,37 @@
     focus,
     can,
     editPatient,
-    managePatient,
     binding,
     showDevice,
     patientPlan,
     ui,
     go,
-    schedules,
-    startIntake
+    schedules
   } = useCare()
   const p = computed(() => person(props.id))
   const speaker = computed(() => primary(props.id))
   const today = computed(() =>
     (state.value.todayTasks || state.value.tasks).filter((t) => t.patientId === props.id)
   )
-  const prescriptions = computed(() =>
-    state.value.prescriptions.filter((x) => x.patientId === props.id)
+  const recent = computed(() =>
+    state.value.conversations
+      .filter((r) => r.patientId === props.id)
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 10)
   )
   const route = useRoute(),
     router = useRouter()
   const tab = computed({
-    get: () =>
-      ['提醒方案', '基本档案'].includes(String(route.query.section))
-        ? String(route.query.section)
-        : '患者概览',
+    get: () => {
+      const section = String(route.query.section || '')
+      if (
+        ['基本档案', '病史与过敏', '联系信息'].includes(section) ||
+        (section === '对话记录' && can(809)) ||
+        (section === '处方记录' && can(803))
+      )
+        return section
+      return can(803) ? '患者概览' : '基本档案'
+    },
     set: (section: string) =>
       router.replace({ path: route.path, query: { ...route.query, section } })
   })
@@ -302,7 +277,24 @@
     color: var(--xz-blue);
   }
   .medical-history.xz-facts {
-    grid-template-columns: 70px 1fr;
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .contact,
+  .interaction {
+    display: grid;
+    align-items: center;
+    gap: 20px;
+    overflow-wrap: anywhere;
+    grid-template-columns: 150px 100px 1fr;
+  }
+  .contact {
+    grid-template-columns: minmax(110px, 190px) 98px 132px auto;
+    justify-items: start;
+  }
+  .patient-name,
+  .medical-info,
+  .profile-content dd {
+    overflow-wrap: anywhere;
   }
   @media (max-width: 1120px) {
     .identity {

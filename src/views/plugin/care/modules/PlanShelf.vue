@@ -7,9 +7,6 @@
       </PrescriptionLink>
       <div class="xz-line">
         <ElButton type="primary" @click="planFor(id)">创建计划</ElButton>
-        <ElButton v-if="can(802)" plain type="primary" @click="startIntake(0, id)"
-          >识别处方</ElButton
-        >
       </div>
     </div>
     <section
@@ -245,7 +242,7 @@
     profile?: boolean
     focus?: 'plan' | 'draft' | 'future'
   }>()
-  const { busy, can, state, schedules, ui, binding, planFor, save, startIntake, person } = useCare()
+  const { busy, can, state, schedules, ui, binding, planFor, save, person } = useCare()
   const currentRx = computed(() => person(props.id)?.rx)
   const plans = computed(() => {
     const list = schedules(props.id)

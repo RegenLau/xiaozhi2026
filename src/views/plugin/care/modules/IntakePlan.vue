@@ -1,5 +1,5 @@
 <template>
-  <div class="intake-plan">
+  <div ref="cards" class="intake-plan">
     <div class="xz-split mt-3 mb-3">
       <div class="xz-line"
         ><b>药品与提醒 · {{ meds.length }} 种</b>
@@ -40,6 +40,7 @@
   const props = defineProps<{ routine: string[]; emptyText?: string }>()
   const plan = defineModel<Pick<Plan, 'title' | 'start' | 'end'>>('plan', { required: true })
   const meds = defineModel<Entry[]>('meds', { required: true })
+  const cards = ref<HTMLElement>()
   const pickAt = ref<number>()
   function pick(p: Product) {
     if (pickAt.value === undefined) return
@@ -54,31 +55,18 @@
     }
     const replacement = productEntry(p, props.routine)
     replacement.startDate = plan.value.start
-    meds.value.splice(pickAt.value, 1, replacement)
+    const index = pickAt.value
+    const adding = index === meds.value.length
+    meds.value.splice(index, 1, replacement)
+    if (adding)
+      nextTick(() =>
+        cards.value?.querySelectorAll('.medicine-card')[index]?.scrollIntoView({ block: 'nearest' })
+      )
     pickAt.value = undefined
   }
 </script>
 <style scoped>
   .intake-plan {
     container-type: inline-size;
-  }
-  .intake-plan :deep(.rx-fields) {
-    grid-template-columns: 1.6fr repeat(5, minmax(0, 1fr));
-  }
-  .intake-plan :deep(.el-date-editor) {
-    width: 100%;
-  }
-  @container (max-width:800px) {
-    .intake-plan :deep(.rx-fields) {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  @container (max-width:560px) {
-    .intake-plan :deep(.rx-slot) {
-      grid-template-columns: 1fr 1fr;
-    }
-    .intake-plan :deep(.rx-fields) {
-      grid-template-columns: 1fr 1fr;
-    }
   }
 </style>
