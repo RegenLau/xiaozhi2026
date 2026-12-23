@@ -1,0 +1,365 @@
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  overview,
+  change,
+  type Action,
+  type Payload,
+  type CareState,
+  type Task,
+  type Device,
+  type Person,
+  type Plan
+} from './api'
+import type { InjectionKey } from 'vue'
+import './care.scss'
+
+export const needsReview = (s: string) => ['待核实', '待跟进'].includes(s)
+export const needsTaskAction = (t: Task) => needsReview(t.status) || !!t.followOpen
+export const editableTask = (t: Task, state: CareState) =>
+  ['待提醒', '已暂停'].includes(t.status) &&
+  (t.date > state.today || (t.date === state.today && t.time > state.clock))
+export const taskColors: Record<string, string> = {
+  待核实: 'red',
+  待跟进: 'orange',
+  待提醒: 'blue',
+  已服用: 'green',
+  未服用: 'gray',
+  已暂停: 'gray'
+}
+export const displayDay = (s: string) => {
+  const date = new Date(s + 'T12:00:00')
+  return date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+}
+export const maskPhone = (s: string) => s.replace(/^(\d{3})\d{4}/, '$1****')
+export const deviceName = (d?: Device) =>
+  d?.kind === '音箱' ? '小智音箱' : d ? '智慧药盒' : '未绑定'
+export const shortName = (p: Person) => p.name.slice(0, 1)
+export async function confirmAction(msg: string, title: string, button = '确认') {
+  try {
+    await ElMessageBox.confirm(msg, title, {
+      confirmButtonText: button,
+      cancelButtonText: '取消',
+      type: 'warning',
+      closeOnClickModal: false
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+const destinations: Record<string, string> = {
+  workbench: '工作台',
+  tasks: '服药任务',
+  patients: '患者档案',
+  plans: '用药计划',
+  health: '慢病指标',
+  shortages: '缺药上报',
+  devices: '设备管理',
+  messages: '提醒消息',
+  conversations: '对话记录',
+  consent: '知情同意书'
+}
+type Origin = {
+  url: string
+  title: string
+  filters: Record<string, unknown>
+  keyword: string
+  page: number
+  scroll: number
+}
+const trail = new Map<string, Origin>()
+export const drugKey = (m: Pick<import('./api').Medicine, 'name' | 'spec' | 'maker' | 'pack'>) =>
+  [m.name, m.spec || '', m.maker || '', m.pack || ''].join('|')
+export function useCarePage() {
+  const route = useRoute()
+  const router = useRouter()
+  const snapshot = shallowRef<CareState>()
+  const error = ref(false)
+  const busy = ref(false)
+  const loading = ref(false)
+  const date = ref(String(route.query.date || ''))
+  let counter = 0
+  const state = computed(() => snapshot.value!)
+  const returnPoint = computed(() => trail.get(String(route.query.fromKey || '')))
+  const restored = trail.get(String(route.query.resume || ''))
+  const grid = reactive({
+    filters: restored?.filters || ({} as Record<string, unknown>),
+    keyword: restored?.keyword || '',
+    page: restored?.page || 1
+  })
+  function back() {
+    const origin = returnPoint.value
+    if (!origin) return router.push('/patients')
+    const resolved = router.resolve(origin.url)
+    return router.push({
+      path: resolved.path,
+      query: { ...resolved.query, resume: String(route.query.fromKey) }
+    })
+  }
+  const ui = reactive({
+    stockId: 0,
+    medKey: '',
+    stockPlan: 0,
+    service: '' as '' | 'health' | 'shortages' | 'messages',
+    itemId: 0,
+    subject: 0,
+    relatedTask: '',
+    drug: '',
+    agreementId: 0,
+    drawer: false,
+    drawerTab: '档案',
+    patientId: 0,
+    intake: null as { deviceId: number; patientId: number } | null,
+    editing: false,
+    editId: 0,
+    replaceId: 0,
+    bind: false,
+    bindId: 0,
+    deviceId: 0,
+    deviceForm: false,
+    deviceDetail: false,
+    taskId: '',
+    taskType: '',
+    plan: false,
+    single: -2,
+    planId: 0,
+    draftId: 0,
+    routineId: 0,
+    importType: '',
+    archiveTab: '基本档案',
+    planPatient: 0,
+    preselected: 0
+  })
+  async function refresh(day?: string) {
+    const token = ++counter
+    loading.value = true
+    try {
+      const data = await overview(day ?? date.value)
+      if (token !== counter) return
+      date.value = data.date
+      snapshot.value = data
+      error.value = false
+    } catch {
+      if (token === counter) error.value = true
+    } finally {
+      if (token === counter) loading.value = false
+    }
+  }
+  async function save<T extends Action>(path: T, body: Payload<T>, message: string) {
+    if (busy.value || loading.value) return
+    busy.value = true
+    try {
+      const result = await change(path, body, state.value.revision, state.value.date)
+      date.value = result.date
+      snapshot.value = result
+      ElMessage.success(message)
+      return result
+    } catch {
+      return undefined
+    } finally {
+      busy.value = false
+    }
+  }
+  const person = (id: number) => state.value.patients.find((p) => p.id === id)
+  const device = (id: number) => state.value.devices.find((d) => d.id === id)
+  const linked = (id: number) => state.value.devices.filter((d) => d.patientId === id)
+  const schedules = (id: number) =>
+    state.value.plans
+      .filter((p) => p.patientId === id && p.end >= state.value.today)
+      .sort((a, b) => a.start.localeCompare(b.start))
+  const tasksFor = (id: number) => state.value.tasks.filter((t) => t.patientId === id)
+  const primary = (id: number) => device(person(id)?.primary || 0)
+  function showPatient(id: number, tab = '档案') {
+    Object.assign(ui, { patientId: id, drawerTab: tab, drawer: true })
+  }
+  function startIntake(deviceId = 0, patientId = 0) {
+    ui.intake = { deviceId, patientId }
+  }
+  function editPatient(id = 0, preselected = 0, archiveTab = '基本档案') {
+    Object.assign(ui, { editing: true, editId: id, preselected, archiveTab })
+  }
+  function binding(id: number, preselected = 0) {
+    Object.assign(ui, { replaceId: 0, bind: true, bindId: id, preselected })
+  }
+  function showDevice(id: number) {
+    Object.assign(ui, { deviceId: id, deviceDetail: true })
+  }
+  function editDevice(id = 0) {
+    Object.assign(ui, { deviceId: id, deviceForm: true })
+  }
+  function showTask(t: Task, taskType = 'detail') {
+    Object.assign(ui, { taskId: t.id, taskType })
+  }
+  function planFor(id = 0, plan?: Plan, draftId = 0) {
+    Object.assign(ui, { single: -2, plan: true, draftId, planId: plan?.id || 0, planPatient: id })
+  }
+  function patientPlan(id: number) {
+    const plan = schedules(id)[0]
+    const draft = plan ? undefined : state.value.drafts.find((d) => d.patientId === id)
+    return {
+      label: plan ? '调整计划' : draft ? '继续草稿' : '创建计划',
+      open: () => planFor(id, plan, draft?.id)
+    }
+  }
+  function go(path: string, query: Record<string, string | number> = {}) {
+    if (path === 'conversations' || path === 'messages') {
+      ui.deviceDetail = false
+      ui.service = ''
+    }
+    const key = crypto.randomUUID()
+    if (trail.size > 60) trail.delete(trail.keys().next().value!)
+    const url = router.resolve({
+      path: route.path,
+      query: { ...route.query, ...(route.path === '/tasks' ? { date: state.value.date } : {}) }
+    }).fullPath
+    trail.set(key, {
+      url,
+      title: route.query.profile ? '患者详情' : destinations[route.path.slice(1)],
+      filters: JSON.parse(JSON.stringify(grid.filters)),
+      keyword: grid.keyword,
+      page: grid.page,
+      scroll: window.scrollY
+    })
+    return router.push({ path: '/' + path, query: { ...query, fromKey: key } })
+  }
+  async function focus(p: Person) {
+    await save(
+      'patients/update',
+      { ...p, focus: !p.focus },
+      p.focus ? '已取消重点关注' : '已标记为重点关注'
+    )
+  }
+  function profile(id: number, section = '基本档案') {
+    ui.drawer = false
+    ui.service = ''
+    return go('patients', { profile: id, section })
+  }
+  async function pause(t: Task) {
+    const resume = t.status === '已暂停'
+    let note = ''
+    if (!resume) {
+      try {
+        const answer = await ElMessageBox.prompt(
+          t.drug + ' · ' + t.time + '，仅暂停本次。',
+          '暂停本次提醒',
+          {
+            inputPlaceholder: '请填写暂停原因',
+            inputPattern: /\S/,
+            inputErrorMessage: '请填写暂停原因',
+            confirmButtonText: '确认暂停',
+            cancelButtonText: '取消'
+          }
+        )
+        note = answer.value
+      } catch {
+        return
+      }
+    }
+    await save(
+      'tasks/update',
+      { id: t.id, date: t.date, note, action: resume ? 'resume' : 'pause' },
+      resume ? '已恢复提醒' : '本次提醒已暂停'
+    )
+  }
+  const can = (id: number) => !state.value?.access || state.value.access.includes(id)
+  function openService(
+    service: Exclude<typeof ui.service, ''>,
+    subject = 0,
+    itemId = 0,
+    drug = '',
+    relatedTask = '',
+    medKey = '',
+    stockPlan = 0,
+    stockId = 0
+  ) {
+    Object.assign(ui, { service, subject, itemId, drug, relatedTask, medKey, stockPlan, stockId })
+  }
+  function relatedTask(id: string) {
+    return go('tasks', { date: id.slice(0, 10), taskId: id })
+  }
+  const api = {
+    back,
+    returnPoint,
+    grid,
+    restored,
+    can,
+    openService,
+    relatedTask,
+    state,
+    ui,
+    loading,
+    busy,
+    error,
+    refresh,
+    save,
+    person,
+    device,
+    primary,
+    linked,
+    schedules,
+    tasksFor,
+    showPatient,
+    editPatient,
+    startIntake,
+    binding,
+    showDevice,
+    editDevice,
+    showTask,
+    planFor,
+    patientPlan,
+    go,
+    profile,
+    focus,
+    pause
+  }
+  provide(key, api)
+  onMounted(() => refresh())
+  return api
+}
+const key: InjectionKey<ReturnType<typeof useCarePage>> = Symbol.for('xiaozhi.care.page')
+export function useCare() {
+  return inject(key)!
+}
+
+export const mealLabels = ['早餐', '午餐', '晚餐', '睡眠']
+export const percent = (a: number, b: number) => (b ? Math.round((a * 100) / b) + '%' : '—')
+export function dayShift(s: string, n: number) {
+  const d = new Date(s + 'T00:00:00Z')
+  return Number.isNaN(+d) ? '' : new Date(+d + n * 86400000).toISOString().slice(0, 10)
+}
+export const currentRatio = (p: Person) =>
+  percent(
+    p.week.reduce((n, d) => n + d.taken, 0),
+    p.week.reduce((n, d) => n + d.due, 0)
+  )
+export function slotTime(r: string[], s: import('./api').Slot) {
+  if (s.anchor === -1) return s.time
+  const [h, m] = (r[s.anchor] || '').split(':').map(Number)
+  const n = h * 60 + m + s.offset
+  return n >= 0 && n < 1440
+    ? String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
+    : ''
+}
+export const timeList = (p: Plan) =>
+  p.meds
+    .flatMap((m) =>
+      m.times.map((time) => ({
+        time,
+        med: m,
+        guide: m.slots?.find((s) => s.time === time)?.guide || m.guide
+      }))
+    )
+    .sort((a, b) => a.time.localeCompare(b.time))
+export function plannedCount(p: Plan) {
+  const days = Math.round((Date.parse(p.end) - Date.parse(p.start)) / 86400000) + 1
+  const all = timeList(p)
+  if (p.firstCount != null) return Math.max(0, (days - 1) * all.length + p.firstCount)
+  return Math.max(
+    0,
+    (days || 0) * all.length -
+      all.filter(
+        (x) =>
+          x.time <= (p.cutoff || '') || p.suppressed?.includes(p.meds.indexOf(x.med) + '/' + x.time)
+      ).length
+  )
+}

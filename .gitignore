@@ -1,0 +1,12 @@
+node_modules
+.DS_Store
+dist
+dist-ssr
+/.env
+*.local
+.cursorrules
+.playwright-cli/
+coverage/
+mock-api/*.log
+
+# Auto-import contracts are versioned so a fresh clone can type-check before Vite starts.

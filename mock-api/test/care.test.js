@@ -1,0 +1,1120 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createApp } from '../src/app.js'
+import { shiftDay } from '../src/care-data.js'
+process.env.NODE_ENV = 'test'
+
+async function startCareServer(t, role) {
+  const server = createApp().listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const origin = 'http://127.0.0.1:' + server.address().port
+  let auth = ''
+  let revision
+  const req = async (path, body, method = body ? 'PUT' : 'GET', expected = 200) => {
+    const res = await fetch(origin + (path.startsWith('/') ? path : '/app/care/' + path), {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: auth },
+      body: body ? JSON.stringify({ revision, ...body }) : undefined
+    })
+    const result = await res.json()
+    assert.equal(result.code, expected, result.message)
+    revision = result.data?.revision ?? revision
+    return result.data
+  }
+  await req('overview', null, 'GET', 401)
+  const login = await req('/mock/care-preview', { role }, 'POST')
+  auth = 'Bearer ' + login.access_token
+  await req('/core/system/dictAll')
+  const c = await req('overview')
+  async function switchTo(role) {
+    const login = await req('/mock/care-preview', { role }, 'POST')
+    auth = 'Bearer ' + login.access_token
+    return req('/core/system/menu')
+  }
+  return { req, c, switchTo }
+}
+
+test('拍摄处方建档、主设备与用药方案一起保存，校验不通过时不分配设备', async (t) => {
+  const { c, req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const speaker = c.devices.find((d) => !d.patientId && d.online && d.kind === '音箱').id
+  const box = c.devices.find((d) => !d.patientId && d.online && d.kind === '药盒').id
+  const r = await req('patients/recognize', { type: 'image/jpeg' }, 'POST')
+  assert.equal(r.meds.length, 2)
+  assert.ok(r.meds.every((m) => !m.confirmed))
+  const input = {
+    ...r.patient,
+    devices: [speaker, box],
+    primary: box,
+    deviceId: speaker,
+    scanId: speaker,
+    checked: true,
+    consentStatus: '已确认',
+    evidence: {
+      source: '拍摄处方',
+      details: r.details,
+      original: r.meds,
+      image: 'data:image/jpeg;base64,/9j/2Q=='
+    },
+    plan: { title: '核对后创建', start: c.today, end: shiftDay(c.today, 29), meds: r.meds }
+  }
+  await req('patients/intake/save', input, 'POST', 422)
+  input.plan.meds = r.meds.map((m) => ({ ...m, confirmed: true }))
+  await req('patients/intake/save', { ...input, devices: [box] }, 'POST', 422)
+  await req(
+    'patients/intake/save',
+    { ...input, evidence: { ...input.evidence, image: 'invalid' } },
+    'POST',
+    422
+  )
+  const unchanged = await req('overview')
+  assert.equal(unchanged.revision, c.revision)
+  assert.equal(unchanged.patients.length, c.patients.length)
+  assert.equal(unchanged.prescriptions.length, c.prescriptions.length)
+  assert.ok(!unchanged.devices.find((d) => d.id === speaker).patientId)
+  const { savedId } = await req('patients/intake/save', input, 'POST')
+  const state = await req('overview')
+  const p = state.patients.find((v) => v.id === savedId)
+  assert.equal(p.primary, box)
+  assert.equal(p.consentStatus, '已确认')
+  assert.equal(state.devices.filter((d) => d.patientId === p.id).length, 2)
+  assert.ok(state.devices.find((d) => d.id === speaker).mini)
+  assert.deepEqual(state.prescriptions.find((v) => v.number === p.rx).evidence, input.evidence)
+  assert.equal(state.plans.find((v) => v.patientId === p.id).sync, '下发中')
+  assert.deepEqual(
+    state.tasks.filter((v) => v.patientId === p.id).map((v) => v.deviceId),
+    [box, box]
+  )
+  await req('patients/intake/save', input, 'POST', 422)
+  await switchTo('R_DEVICE')
+  await req('patients/recognize', { example: true }, 'POST', 403)
+  await req('patients/intake/save', input, 'POST', 403)
+})
+test('手动无设备建档，复诊核对身份后追加处方，原档案不改写且可仅留存处方', async (t) => {
+  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+  const fields = { ...c.examples.patient, devices: [], primary: 0, rx: '', history: '示例病史' }
+  const { savedId: id } = await req('patients/intake/save', fields, 'POST')
+  await req('patients/intake/save', fields, 'POST', 422)
+  const r = await req('patients/recognize', { patientId: id, example: true }, 'POST')
+  assert.equal(r.patient.phone, fields.phone)
+  const input = {
+    ...fields,
+    id,
+    rx: r.patient.rx,
+    history: '不应覆盖',
+    checked: true,
+    evidence: { source: '示例处方', original: r.meds, details: r.details }
+  }
+  await req('patients/intake/save', { ...input, checked: false }, 'POST', 422)
+  await req('patients/intake/save', { ...input, phone: '13900009999' }, 'POST', 422)
+  await req('patients/intake/save', input, 'POST')
+  await req('patients/intake/save', input, 'POST', 422)
+  const state = await req('overview')
+  const p = state.patients.find((v) => v.id === id)
+  assert.equal(state.patients.length, c.patients.length + 1)
+  assert.equal(p.history, fields.history)
+  assert.equal(p.primary, 0)
+  assert.equal(p.rx, r.patient.rx)
+  assert.equal(state.plans.length, c.plans.length)
+  assert.equal(state.prescriptions.find((v) => v.number === p.rx).evidence.original.length, 2)
+})
+test('扫码建档到双设备切换、草稿发布、模拟回执、回访和跨天查账', async (t) => {
+  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+  const available = (kind) => c.devices.find((d) => d.kind === kind && !d.patientId && d.online).id
+  const speaker = available('音箱'),
+    box = available('药盒'),
+    devices = [speaker, box]
+  const { savedId: patientId } = await req(
+    'patients/save',
+    { ...c.examples.patient, consentStatus: '已确认', devices, primary: speaker },
+    'POST'
+  )
+  const tomorrow = shiftDay(c.today, 1)
+  const content = {
+    patientId,
+    primary: box,
+    title: '双设备验证',
+    start: c.today,
+    end: tomorrow,
+    dispatch: true,
+    meds: c.examples.prescription.map((m) => ({ ...m, confirmed: true }))
+  }
+  const draft = await req('plans/manage', { action: 'draft', patientId, content })
+  assert.equal(draft.patients.find((p) => p.id === patientId).primary, speaker)
+  const input = { ...content, draftId: draft.savedId }
+  const preview = await req('plans/preview', input, 'POST')
+  assert.equal(preview.firstCount, 2)
+  const active = await req('plans/save', input, 'POST')
+  const plan = (s) => s.plans.find((v) => v.patientId === patientId)
+  assert.equal(plan(active).sync, '下发中')
+  assert.equal(active.patients.find((p) => p.id === patientId).primary, box)
+  const step = { action: 'sync', patientId, id: plan(active).id, step: true }
+  for (const [fail, status] of [
+    [false, '等待回执'],
+    [true, '同步失败'],
+    [false, '下发中'],
+    [false, '等待回执'],
+    [false, '已同步']
+  ])
+    assert.equal(plan(await req('plans/manage', { ...step, fail })).sync, status)
+  const advance = (until) => req('workbench/advance', { until })
+  const after = await advance(c.today + ' 12:31')
+  const [first, second] = after.tasks.filter((v) => v.patientId === patientId)
+  assert.equal(first.delivery, '已送达')
+  assert.equal(first.deviceId, box)
+  assert.equal(
+    after.messages.filter((m) => m.taskId === first.id && m.status === '已推送').length,
+    1
+  )
+  const changed = await req('devices/bind', { patientId, devices, primary: speaker })
+  assert.deepEqual(
+    changed.tasks.filter((v) => v.patientId === patientId).map((v) => v.deviceId),
+    [box, speaker]
+  )
+  await req('tasks/update', { id: second.id, date: c.today, action: 'pause', note: '模拟暂停' })
+  await req('tasks/update', {
+    id: first.id,
+    date: c.today,
+    action: 'verify',
+    status: '未服用',
+    book: true,
+    due: tomorrow + ' 09:00',
+    owner: c.staff[0],
+    note: '联系家属'
+  })
+  const next = await advance(tomorrow + ' 09:01')
+  assert.equal(next.today, tomorrow)
+  assert.equal(next.date, tomorrow)
+  assert.equal(next.followUps.find((v) => v.id === first.id).period, '已逾期')
+  assert.ok(!next.messages.some((m) => m.taskId === second.id))
+  await req('tasks/update', { action: 'resume', id: second.id, date: c.today }, 'PUT', 422)
+  const queue = await req('tasks/index?period=全部待办&limit=100')
+  assert.equal(queue.total, next.followUps.length + next.pendingReview.length)
+  assert.equal(queue.data.filter((t) => t.id === first.id).length, 1)
+  assert.equal((await req('tasks/index?period=全部待办&patientId=' + patientId)).total, 1)
+  const done = await req('tasks/update', {
+    id: first.id,
+    date: c.today,
+    action: 'finishFollow',
+    note: '已联系家属'
+  })
+  assert.ok(!done.followUps.some((t) => t.id === first.id))
+  assert.equal((await req('tasks/index?period=全部待办&patientId=' + patientId)).total, 0)
+})
+test('跨天后关闭推送失败记录不再允许从任务再次重试', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+  const m = c.messages.find((m) => m.status === '推送失败' && m.reason === '发送失败')
+  assert.ok(m)
+  await req('workbench/advance', { until: shiftDay(c.today, 1) + ' 11:00' })
+  await req('messages/manage', {
+    action: 'close',
+    id: m.id,
+    patientId: m.patientId,
+    note: '已电话通知'
+  })
+  await req(
+    'tasks/update',
+    { action: 'retry', date: m.taskId.slice(0, 10), id: m.taskId },
+    'PUT',
+    422
+  )
+  assert.equal((await req('overview')).messages.find((r) => r.id === m.id).closed, '已电话通知')
+})
+test('作息变更预览与保存相同，已执行时段不重发，越过当前时间保留今日未执行安排', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const times = (s) => s.tasks.filter((v) => v.patientId === 4).map((v) => v.time)
+  const first = c.tasks.find((v) => v.patientId === 4)
+  await req('tasks/update', {
+    action: 'verify',
+    date: c.today,
+    id: first.id,
+    status: '已服用',
+    note: '回访已确认'
+  })
+  for (const [routine, expected] of [
+    [
+      ['11:00', '12:00', '18:00', '22:00'],
+      ['07:30', '12:00', '18:00']
+    ],
+    [
+      ['07:30', '10:00', '18:00', '22:00'],
+      ['07:30', '12:00', '18:00']
+    ]
+  ]) {
+    const change = { action: 'routine', id: 4, routine }
+    const preview = await req('plans/preview', change, 'POST')
+    assert.deepEqual(
+      preview.after.map((t) => t.time),
+      expected
+    )
+    assert.deepEqual(times(await req('patients/manage', change)), expected)
+    assert.deepEqual(times(await req('overview?date=' + shiftDay(c.today, 1))), routine.slice(0, 3))
+  }
+})
+test('工作台核实、跨天回访、补发失效与更正权限', async (t) => {
+  const { c, req, switchTo } = await startCareServer(t)
+  const id = c.tasks.find((t) => t.patientId === 1).id,
+    tomorrow = shiftDay(c.today, 1)
+  const m = await req('messages/manage', {
+    action: 'create',
+    patientId: 1,
+    taskId: id,
+    type: '用药提醒',
+    title: '确认',
+    text: '演示',
+    targets: ['设备/1'],
+    pending: true
+  })
+  const input = {
+    date: c.today,
+    id,
+    action: 'verify',
+    note: '模拟',
+    status: '待跟进',
+    owner: c.staff[1],
+    due: tomorrow + ' 14:00'
+  }
+  await req('tasks/update', input)
+  assert.equal((await req('tasks/index?period=本日&date=' + tomorrow)).data[0].id, id)
+  await switchTo('R_CARE_ADMIN')
+  const updated = await req('workbench/advance', { until: tomorrow + ' 14:01' })
+  assert.equal(updated.followUps.find((x) => x.id === id).period, '已逾期')
+  const v = await req('tasks/update', { ...input, status: '已服用' })
+  assert.equal(v.messages.find((x) => x.id === m.savedId).status, '已失效')
+  assert.equal(v.conversations.find((x) => x.taskId === id).status, '已跟进')
+  assert.ok(!v.followUps.some((x) => x.id === id))
+  await req('messages/manage', { action: 'send', id: m.savedId, patientId: 1 }, 'PUT', 422)
+  const correction = { ...input, status: '未服用', action: 'correct', reason: '更正测试' }
+  await switchTo('R_PHARMACIST')
+  await req('tasks/update', correction, 'PUT', 403)
+  await switchTo('R_CARE_ADMIN')
+  const after = await req('tasks/update', { ...correction, viewDate: c.today })
+  const task = after.tasks.find((x) => x.id === id)
+  assert.equal(task.status, '未服用')
+  assert.ok(task.records.some((r) => r.status === '更正前 · 已服用'))
+})
+test('协议只影响适用设备及确认端，授权变更与计划联动', async (t) => {
+  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+  const next = { ...c.agreements[0], version: '2.0', ends: ['家属端'], devices: ['智慧药盒'] }
+  const v = await req('consent/manage', { action: 'publish', template: next })
+  assert.equal(v.patients.filter((p) => p.consent).length, 9)
+  assert.equal(v.patients.find((p) => p.id === 1).family[0].authorized, false)
+  const p = v.patients.find((p) => p.id === 1)
+  const signed = await req('patients/manage', {
+    action: 'family',
+    mode: '授权',
+    phone: p.family[0].phone,
+    id: 1
+  })
+  assert.equal(signed.signatures[0].signer, p.family[0].name)
+  assert.equal(signed.signatures[0].version, '2.0')
+  const r = await req('patients/update', {
+    ...signed.patients.find((p) => p.id === 1),
+    consentStatus: '已撤回',
+    reason: '患者要求'
+  })
+  assert.equal(r.plans.find((x) => x.patientId === 1).sync, '授权受限')
+  assert.ok(
+    r.tasks
+      .filter((x) => x.patientId === 1 && x.status === '待提醒')
+      .every((x) => x.delivery === '授权受限')
+  )
+})
+test('缺药按计划与规格匹配，完成处理更新对应库存并阻止预约消息', async (t) => {
+  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+  const s = c.shortages[0],
+    b = { id: s.id, patientId: s.patientId }
+  const m = await req('messages/manage', {
+    action: 'create',
+    patientId: s.patientId,
+    stockId: s.id,
+    targets: ['患者端'],
+    text: '演示',
+    title: '复核',
+    type: '缺药提醒',
+    scheduled: c.today + ' 12:00'
+  })
+  const done = await req('shortages/manage', {
+    ...b,
+    action: 'resolve',
+    note: '确认补药',
+    outcome: '已补药',
+    quantity: 28
+  })
+  assert.equal(done.plans.find((v) => v.id === s.planId).meds[0].remaining, 28)
+  assert.equal(done.messages.find((v) => v.id === m.savedId).status, '已失效')
+  for (const product of [c.products[0], c.products.at(-1)]) {
+    const { name, spec, maker, pack } = product
+    await req('shortages/manage', {
+      patientId: 1,
+      action: 'create',
+      drug: name,
+      spec,
+      key: [name, spec, maker, pack].join('|'),
+      days: 1,
+      remaining: '2 片',
+      source: '药师登记'
+    })
+  }
+  assert.deepEqual((await req('shortages/index?patientId=1')).data.map((r) => r.spec).sort(), [
+    '2.5 mg',
+    '5 mg'
+  ])
+})
+test('分日指标整批保存与去重，历史送达记录和预约推送可回查', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+  const y = await req('overview?date=' + shiftDay(c.today, -1))
+  assert.ok(
+    y.tasks.length > 0 &&
+      y.tasks.every((t) => y.messages.some((m) => m.taskId === t.id && m.delivered))
+  )
+  const data = {
+    patientId: 1,
+    action: 'batch',
+    date: c.today,
+    source: '药师录入',
+    items: [
+      { label: '晨间血压', value: '120/80' },
+      { label: '晚间血压', value: '122/79' },
+      { label: '空腹血糖', value: '5.4' }
+    ]
+  }
+  const a = await req('health/manage', data)
+  await req('health/manage', data, 'PUT', 422)
+  assert.equal((await req('overview')).health.length, c.health.length + 3)
+  const q = await req('messages/manage', {
+    action: 'create',
+    type: '复诊提醒',
+    patientId: 1,
+    targets: ['患者端'],
+    text: '复核',
+    title: '模拟',
+    scheduled: a.today + ' 11:00'
+  })
+  const later = await req('workbench/advance', { until: a.today + ' 11:01' })
+  assert.equal(later.messages.find((m) => m.id === q.savedId).sent, a.today + ' 11:00')
+})
+test('指标日汇总按明细条件过滤后合并，同人同日多来源不会被覆盖', async (t) => {
+  const { c, req } = await startCareServer(t)
+  const now = c.health.find((r) => r.status === '待响应' && r.at.startsWith(c.today))
+  await req('health/manage', {
+    patientId: now.patientId,
+    action: 'batch',
+    date: c.today,
+    source: '药师录入',
+    items: [{ label: now.label, value: now.value }]
+  })
+  const query =
+    'health/index?status=待响应&patientId=' + now.patientId + '&from=' + c.today + '&to=' + c.today
+  const detail = await req(query)
+  const grouped = await req(query + '&group=day')
+  assert.equal(grouped.total, 1)
+  const row = grouped.data[0]
+  assert.equal(row.patientId, now.patientId)
+  assert.equal(row.date, c.today)
+  assert.equal(row.readings[now.label].length, 2)
+  assert.equal(new Set(row.readings[now.label].map((r) => r.source)).size, 2)
+  assert.deepEqual(
+    Object.values(row.readings)
+      .flat()
+      .map((r) => r.id)
+      .sort(),
+    detail.data.map((r) => r.id).sort()
+  )
+  assert.equal((await req(query + '&group=day&keyword=未匹配的名字')).total, 0)
+})
+test('同人处方、双来源确认和接续计划检索', async (t) => {
+  const { c, req } = await startCareServer(t)
+  const v = c.plans[0]
+  const next = await req(
+    'plans/save',
+    { ...v, start: shiftDay(v.end, 1), end: shiftDay(v.end, 7) },
+    'POST'
+  )
+  assert.equal((await req('plans/index?status=未开始')).total, 1)
+  await req('patients/manage', { id: 2, action: 'rx', number: v.rx }, 'PUT', 422)
+  const after = await req('patients/manage', {
+    id: 1,
+    action: 'merge',
+    confirmed: true,
+    choice: '采用来源',
+    sourceId: 1
+  })
+  assert.deepEqual(
+    after.tasks.filter((t) => t.patientId === 1).map((t) => t.time),
+    ['08:00', '12:30', '18:00']
+  )
+  assert.equal(after.prescriptions.length, next.prescriptions.length + 1)
+  assert.equal(after.incoming[0].status, '采用来源')
+  assert.equal(after.incoming[0].previous.rx, v.rx)
+  assert.deepEqual(after.incoming[0].previous.meds, v.meds)
+  assert.equal(after.plans.find((p) => p.rx === after.incoming[0].rx).sync, '下发中')
+})
+test('工作台收权后裁剪跨模块数据，限定本人可管范围并转交回访', async (t) => {
+  const { c, req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const { menus } = await req('/core/role/getMenuByRole?id=801')
+  await req(
+    '/core/role/menuPermission',
+    {
+      id: 801,
+      menu_ids: menus.map((m) => m.id).filter((id) => ![802, 803, 804, 805].includes(id))
+    },
+    'POST'
+  )
+  await switchTo('R_PHARMACIST')
+  const view = await req('overview')
+  assert.deepEqual(
+    [view.plans.length, view.tasks.length, view.devices.length, view.prescriptions.length],
+    [0, 0, 0, 0]
+  )
+  assert.equal(view.patients[0].document, undefined)
+  await switchTo('R_CARE_ADMIN')
+  await req('/core/role/menuPermission', { id: 801, menu_ids: menus.map((m) => m.id) }, 'POST')
+  await req('/core/role/dataPermission', { id: 801, care_scope: '本人管理' }, 'POST')
+  await switchTo('R_PHARMACIST')
+  const scoped = await req('overview')
+  assert.ok(
+    scoped.patients.length > 0 &&
+      scoped.patients.length < c.patients.length &&
+      scoped.patients.every((p) => p.pharmacist === scoped.actor)
+  )
+  await req(
+    'patients/update',
+    c.patients.find((p) => p.id === 2),
+    'PUT',
+    422
+  )
+  await switchTo('R_CARE_ADMIN')
+  await req('/core/user/transfer', { id: 901, to: '宋药师' }, 'POST')
+  const a = await req('overview')
+  assert.ok(a.patients.every((p) => p.pharmacist !== '林药师'))
+  assert.ok(a.followUps.every((t) => t.owner !== '林药师'))
+})
+
+test('药师仅可见五组业务菜单，支持按状态查找、空列表和分页', async (t) => {
+  const { req } = await startCareServer(t)
+  assert.deepEqual(
+    (await req('/core/system/menu')).map((m) => m.path),
+    ['/workbench', '/people', '/medication', '/devices', '/communication']
+  )
+  const menu = await req('/core/system/menu')
+  assert.deepEqual(
+    menu
+      .flatMap((m) => m.children || [])
+      .filter((m) => !m.meta.isHide)
+      .map((m) => m.path),
+    ['/patients', '/health', '/plans', '/tasks', '/shortages', '/messages', '/conversations']
+  )
+  await req('consent/manage', { action: 'toggle', enabled: false }, 'PUT', 403)
+  await req('/core/user/index', null, 'GET', 403)
+  const patients = await req('patients/index?page=2&limit=10')
+  assert.equal(patients.data.length, patients.total - 10)
+  assert.equal((await req('patients/index?keyword=DOESNOTEXIST')).total, 0)
+  assert.ok((await req('plans/index?status=生效中')).data.every((row) => row.plan))
+  assert.equal((await req('devices/index?kind=药盒&status=离线')).total, 2)
+})
+test('换主设备只影响未发生任务，拒绝占用、无主和过期写入', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const p = c.patients[0]
+  const ids = c.devices.filter((d) => d.patientId === p.id).map((d) => d.id)
+  const next = ids.find((id) => id !== p.primary)
+  const body = { patientId: p.id, devices: ids, primary: next }
+  const changed = await req('devices/bind', body)
+  const tasks = changed.tasks.filter((r) => r.patientId === p.id)
+  assert.equal(tasks.length, c.tasks.filter((r) => r.patientId === p.id).length)
+  assert.equal(tasks.find((r) => r.status === '待核实').deviceId, p.primary)
+  assert.ok(tasks.filter((r) => r.status === '待提醒').every((r) => r.deviceId === next))
+  await req('devices/bind', { ...body, primary: 0 }, 'PUT', 422)
+  await req('devices/bind', { ...body, patientId: 2 }, 'PUT', 422)
+  await req('devices/bind', { ...body, revision: c.revision }, 'PUT', 422)
+  const unbound = await req('devices/bind', { patientId: p.id, devices: [], primary: 0 })
+  assert.ok(
+    unbound.tasks
+      .filter((r) => r.patientId === p.id && r.status === '待提醒')
+      .every((r) => r.deviceId === 0)
+  )
+  assert.equal(
+    unbound.tasks.find((r) => r.patientId === p.id && r.status === '待核实').deviceId,
+    p.primary
+  )
+})
+test('待核实三条转跟进、回访完成，禁止覆盖已核实结果', async (t) => {
+  const { req } = await startCareServer(t)
+  const pending = () => req('tasks/index?status=待核实')
+  const initial = await pending()
+  assert.equal(initial.total, 3)
+  const { id, date } = initial.data[0]
+  const body = { date, id, action: 'verify', status: '待跟进', note: '未接听' }
+  await req('tasks/update', { ...body, note: '' }, 'PUT', 422)
+  await req('tasks/update', body)
+  assert.equal((await pending()).total, 2)
+  const result = await req('tasks/update', { ...body, status: '已服用', note: '本人确认' })
+  assert.equal(result.tasks.find((r) => r.id === id).records.length, 2)
+  await req('tasks/update', body, 'PUT', 422)
+  assert.equal((await req('overview')).tasks.find((r) => r.id === id).status, '已服用')
+})
+test('优先处理只列未解决任务，设备重试与重复反馈不会增加服药次数', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const priority = () => req('tasks/index?status=优先处理')
+  const work = await priority()
+  assert.equal(work.total, 5)
+  assert.equal(work.data.filter((row) => row.status === '待核实').length, 3)
+  assert.equal(work.data.filter((row) => row.status === '待跟进').length, 2)
+  assert.ok(work.data.some((row) => row.feedback.includes('发送失败')))
+  assert.ok(work.data.some((row) => row.feedback.includes('离线')))
+  const { id, date, records } = work.data.find((row) => row.status === '待跟进')
+  const after = await req('tasks/update', {
+    id,
+    date,
+    action: 'verify',
+    status: '已服用',
+    note: '回访确认'
+  })
+  assert.equal((await priority()).total, 4)
+  const log = after.tasks.find((r) => r.id === id).records
+  assert.equal(log.length, 2)
+  assert.deepEqual(log[0], records[0])
+  const retry = c.tasks.find((r) => r.events?.length)
+  assert.equal(retry.events.length, 4)
+  assert.equal(
+    c.tasks.filter((r) => r.time === retry.time && r.patientId === retry.patientId).length,
+    1
+  )
+  assert.equal(after.tasks.length, c.tasks.length)
+})
+test('共用电话保留独立档案，模拟扫码后仅主设备承接任务，离线时不自动改派', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const household = await req('patients/index?keyword=' + c.patients.at(-1).phone)
+  assert.equal(household.total, 2)
+  assert.notEqual(household.data[0].id, household.data[1].id)
+  const speaker = c.devices.find((d) => !d.patientId && d.kind === '音箱' && d.online)
+  const box = c.devices.find((d) => !d.patientId && d.kind === '药盒' && !d.online)
+  const bound = await req(
+    'patients/save',
+    {
+      ...c.examples.patient,
+      devices: [speaker.id, box.id],
+      primary: box.id
+    },
+    'POST'
+  )
+  const patientId = bound.savedId
+  const plan = {
+    patientId,
+    start: c.today,
+    end: c.today,
+    title: '示例计划',
+    meds: c.examples.prescription
+  }
+  await req('plans/save', plan, 'POST', 422)
+  const after = await req(
+    'plans/save',
+    {
+      ...plan,
+      meds: plan.meds.map((m) => ({ ...m, confirmed: true }))
+    },
+    'POST'
+  )
+  const tasks = after.tasks.filter((t) => t.patientId === patientId)
+  assert.equal(tasks.length, 2)
+  assert.ok(tasks.every((t) => t.deviceId === box.id && t.status === '待提醒'))
+})
+test('一次调整不改变次日或长期计划，暂停和恢复可追踪', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const row = c.tasks.find((r) => r.status === '待提醒')
+  const tomorrow = 'overview?date=' + shiftDay(c.today, 1)
+  const before = await req(tomorrow)
+  const body = { id: row.id, date: c.today }
+  await req('tasks/update', { ...body, action: 'adjust', time: '07:00', dose: '测试' }, 'PUT', 422)
+  const after = await req('tasks/update', {
+    ...body,
+    action: 'adjust',
+    time: '14:25',
+    dose: '测试剂量'
+  })
+  assert.equal(after.tasks.find((r) => r.id === row.id).time, '14:25')
+  assert.deepEqual((await req(tomorrow)).tasks, before.tasks)
+  assert.deepEqual(after.plans, c.plans)
+  assert.deepEqual(after.planImpact[row.planId].exceptionDates, [c.today])
+  for (const [action, status] of [
+    ['pause', '已暂停'],
+    ['resume', '待提醒']
+  ]) {
+    const result = await req('tasks/update', { ...body, action })
+    assert.equal(result.tasks.find((r) => r.id === row.id).status, status)
+  }
+})
+test('从建档、设备分配到跨日计划生效。拒绝冲突计划及未确认的识别结果', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const device = { kind: '音箱', code: 'XZ-2323', alias: '验收设备' }
+  const d = (await req('devices/save', device, 'POST')).devices[0]
+  await req('devices/save', device, 'POST', 422)
+  await req('devices/update', { id: d.id, alias: '验收音箱', online: true })
+  const info = {
+    name: '模拟新患者',
+    phone: '13900000000',
+    gender: '女',
+    age: 66,
+    primary: d.id,
+    devices: [d.id]
+  }
+  const p = await req('patients/save', info, 'POST')
+  await req('patients/save', info, 'POST', 422)
+  assert.equal((await req('patients/index?keyword=XZ-2323')).data[0].id, p.savedId)
+  await req('devices/destroy', { ids: [d.id] }, 'DELETE', 422)
+  const med = { name: '示例药品', guide: '示例用法', times: ['08:00', '18:00'], dose: '测试剂量' }
+  const plan = {
+    title: '验收计划',
+    patientId: p.savedId,
+    start: c.today,
+    end: shiftDay(c.today, 12),
+    meds: [med]
+  }
+  await req('plans/save', { ...plan, meds: [{ ...med, confirmed: false }] }, 'POST', 422)
+  const created = await req('plans/save', plan, 'POST')
+  assert.equal(created.tasks.filter((r) => r.patientId === p.savedId).length, 1)
+  await req('plans/save', plan, 'POST', 422)
+  const start = shiftDay(c.today, 1)
+  const id = created.plans.find((r) => r.patientId === p.savedId).id
+  const next = await req('plans/update', {
+    ...plan,
+    id,
+    start,
+    meds: [{ ...med, times: ['16:00'] }]
+  })
+  assert.deepEqual(next.tasks, created.tasks)
+  assert.deepEqual(
+    (await req('overview?date=' + start)).tasks
+      .filter((t) => t.patientId === p.savedId)
+      .map((v) => v.time),
+    ['16:00']
+  )
+  await req('devices/bind', { devices: [], primary: 0, patientId: p.savedId })
+  await req('devices/destroy', { ids: [d.id] }, 'DELETE')
+  assert.equal((await req('devices/index?keyword=XZ-2323')).total, 0)
+  const history = (await req('overview')).patients.find((x) => x.id === p.savedId).pastBindings
+  assert.ok(history.some((h) => h.code === 'XZ-2323' && h.text === '解除绑定'))
+})
+
+test('长期方案草稿与主设备一起暂存，启用后才换主设备，停用保留原始已执行任务', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const first = c.plans.find((v) => v.patientId === 1)
+  const primary = c.devices.find((d) => d.patientId === 1 && d.kind === '药盒').id
+  const old = c.tasks.find((r) => r.patientId === 1 && r.time === '08:00')
+  const content = {
+    ...first,
+    baseId: first.id,
+    baseUpdated: first.updated,
+    primary,
+    start: c.today
+  }
+  const draft = await req('plans/manage', { patientId: 1, action: 'draft', content })
+  assert.deepEqual(draft.tasks, c.tasks)
+  assert.deepEqual(draft.plans, c.plans)
+  assert.equal(draft.patients[0].primary, c.patients[0].primary)
+  assert.equal((await req('plans/index?status=草稿')).total, 1)
+  await req('plans/manage', { patientId: 2, action: 'discard', id: draft.savedId }, 'PUT', 422)
+  const body = { ...content, draftId: draft.savedId }
+  await req('plans/update', { ...body, start: shiftDay(c.today, 1) }, 'PUT', 422)
+  assert.equal((await req('overview')).versions.length, 0)
+  const enabled = await req('plans/update', body)
+  assert.equal(enabled.drafts.length, 0)
+  assert.equal(enabled.patients[0].primary, primary)
+  assert.equal(enabled.versions[0].version, 1)
+  const plan = enabled.plans.find((v) => v.patientId === 1 && v.start === c.today)
+  assert.equal(plan.version, 2)
+  const rows = enabled.tasks.filter((r) => r.patientId === 1)
+  assert.equal(rows.length, 3)
+  assert.deepEqual(rows[0], old)
+  assert.ok(rows.slice(1).every((t) => t.deviceId === primary))
+  const stopped = await req('plans/manage', { patientId: 1, id: plan.id, action: 'stop' })
+  assert.deepEqual(
+    stopped.tasks.filter((r) => r.patientId === 1),
+    [old]
+  )
+  assert.equal((await req('plans/index?status=已停用')).total, 1)
+  await req('plans/manage', { patientId: 1, id: plan.id, action: 'stop' }, 'PUT', 422)
+})
+test('作息调整联动关联时点且保留既有记录，固定时点不改，错误输入不写入', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const body = { action: 'routine', id: 4, routine: ['07:45', '12:30', '18:30', '22:00'] }
+  await req(
+    'patients/manage',
+    { ...body, routine: ['13:00', '12:00', '18:00', '22:00'] },
+    'PUT',
+    422
+  )
+  const updated = await req('patients/manage', body)
+  const times = (r, id) => r.tasks.filter((x) => x.patientId === id).map((x) => x.time)
+  assert.deepEqual(times(updated, 4), ['07:30', '12:30', '18:30'])
+  assert.deepEqual(updated.patients.find((p) => p.id === 4).routine, body.routine)
+  assert.equal(updated.versions[0].reason, '作息调整')
+  assert.deepEqual(
+    times(await req('overview?date=' + shiftDay(c.today, 1)), 4),
+    body.routine.slice(0, 3)
+  )
+  const fixed = await req('patients/manage', { ...body, id: 1 })
+  assert.deepEqual(times(fixed, 1), times(c, 1))
+  assert.equal(fixed.versions.length, 1)
+})
+test('档案核对多名家属与主要联系人、知情状态、重复证件及归档保护', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const family = [
+    { name: '示例家属甲', phone: '13900005501', relation: '女儿', primary: true, bound: true },
+    { name: '示例家属乙', phone: '13900005502', relation: '儿子', primary: false, bound: false }
+  ]
+  const input = {
+    ...c.examples.patient,
+    family,
+    consentStatus: '已确认',
+    document: 'DEMO-DOC-01',
+    birthday: shiftDay(c.today, -730)
+  }
+  await req(
+    'patients/save',
+    { ...input, family: family.map((f) => ({ ...f, primary: true })) },
+    'POST',
+    422
+  )
+  const saved = await req('patients/save', input, 'POST')
+  const p = saved.patients[0]
+  assert.equal(p.signed, c.today)
+  assert.deepEqual(p.family, family)
+  await req('patients/save', { ...input, name: '示例丙' }, 'POST', 422)
+  const changed = await req('patients/update', { ...p, consentStatus: '已撤回' })
+  assert.equal(changed.patients[0].signed, '')
+  assert.equal(changed.patients[0].consent, false)
+  assert.equal(
+    (await req('patients/index?keyword=' + p.name + '&family=已绑定&consent=已撤回')).total,
+    1
+  )
+  const manage = (action, id = p.id, code = 200) =>
+    req('patients/manage', { id, action }, 'PUT', code)
+  await manage('archive', 1, 422)
+  await manage('remove', p.id, 422)
+  await manage('archive')
+  assert.equal((await req('patients/index?archive=已归档')).total, 1)
+  await req('patients/update', p, 'PUT', 422)
+  await manage('restore')
+  assert.equal((await req('patients/index?archive=已归档')).total, 0)
+  await manage('archive')
+  assert.equal((await manage('remove')).patients.length, c.patients.length)
+})
+test('导入整批校验失败不落半批记录，模拟 HIS、设备台账和识别示例均可回读', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const first = { code: 'TEST-090', alias: '模拟音箱', kind: '音箱', online: true }
+  await req('devices/import/save', { rows: [first, first] }, 'POST', 422)
+  await req('patients/import/save', { rows: [c.his[0], c.his[0]] }, 'POST', 422)
+  const before = await req('overview')
+  assert.equal(before.revision, c.revision)
+  assert.equal(before.devices.length, c.devices.length)
+  assert.equal(before.patients.length, c.patients.length)
+  const his = await req('patients/import/save', { source: '模拟 HIS', rows: c.his }, 'POST')
+  assert.equal(his.patients.filter((p) => p.source === '模拟 HIS').length, 2)
+  const batch = await req('devices/import/save', { rows: [first] }, 'POST')
+  assert.equal(batch.devices[0].patientId, 0)
+  const sample = await req('recognize', { example: true }, 'POST')
+  assert.equal(sample.length, 2)
+  assert.ok(sample.every((m) => !m.confirmed))
+  await req('recognize', { type: 'text/plain' }, 'POST', 422)
+})
+
+test('发送失败只能重试一次，回访要保留责任人、下一次联系时间和历史', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const row = c.tasks.find((t) => t.delivery === '发送失败')
+  const offline = c.tasks.find((t) => t.delivery === '设备离线')
+  const retry = { id: row.id, date: c.today, action: 'retry' }
+  await req('tasks/update', { ...retry, id: offline.id }, 'PUT', 422)
+  const updated = await req('tasks/update', retry)
+  assert.equal(updated.tasks.length, c.tasks.length)
+  const findRow = (x) => x.tasks.find((t) => t.id === row.id)
+  assert.equal(findRow(updated).delivery, '已送达')
+  assert.equal(findRow(updated).status, '待核实')
+  await req('tasks/update', retry, 'PUT', 422)
+  const follow = {
+    ...retry,
+    action: 'verify',
+    status: '待跟进',
+    owner: c.staff[1],
+    note: '未接听',
+    due: c.today + ' 14:45'
+  }
+  await req('tasks/update', { ...follow, due: c.today + ' 08:00' }, 'PUT', 422)
+  const waiting = findRow(await req('tasks/update', follow))
+  assert.equal(waiting.due, follow.due)
+  assert.equal(waiting.owner, follow.owner)
+  const taken = await req('tasks/update', { ...follow, status: '已服用', note: '回访确认' })
+  assert.equal(findRow(taken).records.length, 3)
+  assert.equal(findRow(taken).method, '人工核实')
+  assert.equal(findRow(taken).due, '')
+  assert.equal(taken.week.at(-1).taken, c.week.at(-1).taken + 1)
+  assert.equal(taken.week.at(-1).due, c.week.at(-1).due)
+})
+test('设备小程序绑定独立于患者归属，换绑清理旧设备记忆且历史不串人', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const speaker = c.devices.find((d) => d.code === 'XZ-1002')
+  const byId = (x) => x.devices.find((d) => d.id === speaker.id)
+  const before = c.tasks.find((t) => t.deviceId === speaker.id && t.delivery === '发送失败')
+  assert.equal(speaker.mini, false)
+  const mini = await req('devices/manage', { id: speaker.id, action: 'mini' })
+  assert.equal(byId(mini).mini, true)
+  assert.deepEqual(mini.tasks, c.tasks)
+  await req('devices/bind', { devices: [], patientId: speaker.patientId, primary: 0 })
+  const next = await req('devices/bind', {
+    patientId: 11,
+    devices: [speaker.id],
+    primary: speaker.id
+  })
+  assert.equal(byId(next).mini, false)
+  assert.deepEqual(byId(next).memories, [])
+  assert.equal(byId(next).patientId, 11)
+  assert.deepEqual(
+    next.tasks.find((t) => t.id === before.id),
+    before
+  )
+  await req('tasks/update', { date: c.today, id: before.id, action: 'retry' }, 'PUT', 422)
+  const upgraded = await req('devices/manage', { id: speaker.id, action: 'upgrade' })
+  assert.notEqual(byId(upgraded).version, speaker.version)
+  await req('devices/manage', { id: speaker.id, action: 'upgrade' }, 'PUT', 422)
+})
+test('计划同步异常、主设备离线和缺药分别处理，工作台与列表口径一致', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const failed = await req('plans/index?sync=同步失败')
+  assert.equal(failed.total, 1)
+  const plan = failed.data[0].plan
+  const before = await req('devices/index?role=主提醒&status=离线')
+  assert.equal(before.total, 1)
+  assert.ok(c.tasks.some((t) => t.delivery === '同步失败' && t.planId === plan.id))
+  const sync = (v) => ({ patientId: v.patientId, id: v.id, action: 'sync' })
+  await req('plans/manage', sync(c.plans.find((v) => v.sync === '待同步')), 'PUT', 422)
+  const fixed = await req('plans/manage', sync(plan))
+  assert.equal((await req('plans/index?sync=同步失败')).total, 0)
+  assert.equal(fixed.tasks.length, c.tasks.length)
+  assert.equal(fixed.tasks.filter((t) => t.delivery === '同步失败').length, 0)
+  assert.equal(
+    (await req('patients/index?risk=1')).total,
+    fixed.patients.filter((p) => p.risk).length
+  )
+  const s = c.shortages[0]
+  const body = { action: 'shortage', shortageId: s.id, id: s.patientId, note: '示例上报已处理' }
+  await req('patients/manage', { ...body, id: 1 }, 'PUT', 422)
+  const stock = await req('patients/manage', body)
+  assert.equal(stock.shortages[0].note, body.note)
+  assert.ok(stock.shortages[0].handler)
+  await req('patients/manage', body, 'PUT', 422)
+})
+
+test('仅有草稿时显示草稿状态，既不下发也不计入无计划筛选，取消后恢复', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const patientId = 11
+  const content = {
+    patientId,
+    title: '未完成方案',
+    meds: [],
+    start: c.today,
+    end: shiftDay(c.today, 7)
+  }
+  const temp = await req('plans/manage', { action: 'draft', patientId, content })
+  const draftList = await req('plans/index?status=草稿')
+  assert.equal(draftList.data[0].status, '草稿')
+  assert.equal((await req('plans/index?status=无计划')).total, 1)
+  assert.deepEqual(temp.tasks, c.tasks)
+  await req('plans/manage', { action: 'discard', patientId, id: temp.savedId })
+  assert.equal((await req('plans/index?status=无计划')).total, 2)
+})
+
+test('管理员复用脚手架账号和角色接口，角色授权影响实际菜单和服务访问', async (t) => {
+  const { req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const menu = await req('/core/system/menu')
+  assert.deepEqual(
+    menu.map((m) => m.meta.title),
+    ['工作台', '患者管理', '用药管理', '设备管理', '消息与对话', '系统设置']
+  )
+  assert.deepEqual(
+    menu.at(-1).children.map((m) => m.component),
+    ['/plugin/care/consent/index', '/system/user', '/system/role', '/safeguard/oper-log']
+  )
+  assert.ok((await req('/core/user/index')).total)
+  const roles = await req('/core/role/index')
+  const role = roles.data.find((r) => r.code === 'R_PHARMACIST')
+  assert.ok((await req('/core/menu/accessMenu')).find((m) => m.name === '系统设置'))
+  const { menus } = await req('/core/role/getMenuByRole?id=' + role.id)
+  await req(
+    '/core/role/menuPermission',
+    { id: role.id, menu_ids: menus.map((m) => m.id).filter((id) => id !== 806) },
+    'POST'
+  )
+  const visible = await switchTo(role.code)
+  assert.equal(
+    visible.flatMap((m) => m.children || []).some((m) => m.id === 806),
+    false
+  )
+  await req('health/index', null, 'GET', 403)
+  assert.equal((await req('overview')).health.length, 0)
+  await switchTo('R_DEVICE')
+  assert.equal((await req('overview')).patients[0].phone, undefined)
+  await req('messages/index', null, 'GET', 403)
+  await req('devices/index')
+  await switchTo('R_BUSINESS')
+  await req('/core/user/index')
+  await req('/core/role/index', null, 'GET', 403)
+})
+test('指标按日期、来源、状态查询，缺药可接手再完成，重复提交被拦截', async (t) => {
+  const { req, c } = await startCareServer(t)
+  assert.equal(
+    (await req('health/index?patientId=0&deviceId=0&status=待响应')).total,
+    c.health.filter((r) => r.status === '待响应').length
+  )
+  const metric = {
+    action: 'create',
+    patientId: 1,
+    label: '空腹血糖',
+    value: '5.6',
+    source: '药师录入',
+    date: c.today
+  }
+  await req('health/manage', { ...metric, value: 'x' }, 'PUT', 422)
+  const data = await req('health/manage', metric)
+  const q =
+    'health/index?patientId=1&label=空腹血糖&from=' + c.today + '&source=药师录入&status=待响应'
+  assert.equal((await req(q)).total, 1)
+  const response = { action: 'respond', id: data.savedId, patientId: 1, note: '已联系' }
+  await req('health/manage', response)
+  await req('health/manage', response, 'PUT', 422)
+  assert.equal((await req(q)).total, 0)
+  const report = {
+    action: 'create',
+    patientId: 1,
+    drug: c.catalog[0],
+    days: 0,
+    remaining: '0 片',
+    source: '药师登记'
+  }
+  const r = await req('shortages/manage', report)
+  await req('shortages/manage', report, 'PUT', 422)
+  const input = { patientId: 1, id: r.savedId }
+  const take = await req('shortages/manage', { ...input, action: 'take' })
+  assert.equal(take.shortages[0].status, '处理中')
+  assert.equal((await req('shortages/index?status=未完成&patientId=1')).total, 1)
+  const done = await req('shortages/manage', {
+    ...input,
+    action: 'resolve',
+    note: '已核对补药情况'
+  })
+  assert.equal(done.shortages[0].events.length, 3)
+  assert.equal((await req('shortages/index?status=未完成&patientId=1')).total, 0)
+})
+test('原始推送和任务重试共享一次结果，补发不能覆盖核实记录', async (t) => {
+  const { req, c } = await startCareServer(t)
+  assert.equal(c.messages.find((m) => m.reason === '设备离线').blocked, '设备离线')
+  const m = c.messages.find((m) => m.reason === '发送失败')
+  const row = await req('messages/manage', { id: m.id, patientId: m.patientId, action: 'send' })
+  assert.equal(row.messages.find((r) => r.id === m.id).status, '已推送')
+  const task = row.tasks.find((t) => t.id === m.taskId)
+  assert.equal(task.delivery, '已送达')
+  assert.equal(task.status, '待核实')
+  assert.equal(row.tasks.length, c.tasks.length)
+  await req('tasks/update', { id: task.id, date: c.today, action: 'retry' }, 'PUT', 422)
+  const supplement = await req('messages/manage', {
+    patientId: 2,
+    action: 'create',
+    targets: ['患者端', '医药师站内'],
+    title: '确认',
+    text: '模拟联系',
+    type: '用药提醒',
+    taskId: m.taskId
+  })
+  assert.equal(supplement.messages.filter((r) => r.taskId === m.taskId).length, 3)
+  assert.deepEqual(supplement.tasks, row.tasks)
+})
+test('双设备只允许主设备，执行待推送时复核绑定和授权，导出限定当前患者', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t)
+  const base = {
+    action: 'create',
+    patientId: 1,
+    type: '系统提醒',
+    title: '核对',
+    text: '演示',
+    pending: true
+  }
+  await req('messages/manage', { ...base, targets: ['设备/1', '设备/11'] }, 'PUT', 422)
+  const created = await req('messages/manage', { ...base, targets: ['设备/1'] })
+  await req('devices/bind', { patientId: 1, devices: [1, 11], primary: 11 })
+  const send = { action: 'send', id: created.savedId, patientId: 1 }
+  await req('messages/manage', send, 'PUT', 422)
+  await req('messages/manage', { ...send, action: 'cancel' })
+  const p = (await req('overview')).patients.find((p) => p.id === 1)
+  await req('patients/update', { ...p, family: p.family.map((f) => ({ ...f, bound: false })) })
+  await req(
+    'messages/manage',
+    { ...send, id: c.messages.find((r) => r.channel === '家属端').id },
+    'PUT',
+    422
+  )
+  const exportInput = { ids: [c.conversations[0].id], patientId: c.conversations[0].patientId }
+  await req('conversations/export', exportInput, 'POST', 403)
+  await switchTo('R_CARE_ADMIN')
+  assert.equal((await req('conversations/export', exportInput, 'POST')).length, 1)
+  await req('conversations/export', { ...exportInput, patientId: 99 }, 'POST', 422)
+  const logs = await req('/core/logs/getOperLogPageList')
+  assert.ok(
+    logs.data.some((l) => l.router.endsWith('/conversations/export') && l.request_data === '{}')
+  )
+})
+test('协议草稿、发布与重新确认保留旧原文，拒绝覆盖已发布版本', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_CARE_ADMIN')
+  const template = { ...c.agreements[0], version: '2.0', body: '更新内容' }
+  const draft = await req('consent/manage', { action: 'draft', template })
+  assert.ok(draft.patients[0].consent)
+  const pub = await req('consent/manage', { action: 'publish', template })
+  assert.ok(!pub.patients[0].consent)
+  assert.equal(pub.agreements[1].body, c.agreements[0].body)
+  await req('consent/manage', { action: 'publish', template }, 'PUT', 422)
+  const saved = await req('patients/update', { ...pub.patients[0], consentStatus: '已确认' })
+  assert.deepEqual(
+    saved.signatures.filter((s) => s.patientId === 1).map((s) => s.version),
+    ['2.0', '1.0']
+  )
+})
+test('对话跟进、患者记忆和设备记忆独立，换绑保留历史归属', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const r = c.conversations.find((r) => r.status === '待跟进')
+  const done = await req('conversations/manage', {
+    id: r.id,
+    patientId: r.patientId,
+    note: '患者已回复'
+  })
+  assert.equal(done.conversations.find((v) => v.id === r.id).status, '已跟进')
+  assert.deepEqual(done.tasks, c.tasks)
+  const updated = await req('patients/manage', { id: 1, action: 'memory', memories: ['测试记忆'] })
+  assert.equal(updated.memoryNodes.find((r) => r.patientId === 1).synced, '')
+  const sync = await req('patients/manage', { id: 1, action: 'syncMemory' })
+  assert.ok(sync.memoryNodes.find((r) => r.patientId === 1).synced)
+  await req('devices/manage', { id: 1, action: 'clear' })
+  await req('devices/bind', { patientId: 1, devices: [11], primary: 11 })
+  const next = await req('devices/bind', { patientId: 11, devices: [1], primary: 1 })
+  assert.ok(next.conversations.filter((r) => r.deviceId === 1).every((r) => r.patientId === 1))
+  assert.equal(next.memoryNodes.find((r) => r.patientId === 1).text, '测试记忆')
+  assert.equal((await req('conversations/index?patientId=11&deviceId=1')).total, 0)
+})
+
+test('缺药提醒关联原上报，终止任务推送后不能从任务再次重试', async (t) => {
+  const { req, c } = await startCareServer(t)
+  const stock = c.shortages[0]
+  const msg = {
+    action: 'create',
+    type: '缺药提醒',
+    stockId: stock.id,
+    title: '缺药上报',
+    text: '核对药品余量',
+    targets: ['医药师站内']
+  }
+  await req('messages/manage', { ...msg, patientId: 1 }, 'PUT', 422)
+  const state = await req('messages/manage', { ...msg, patientId: stock.patientId })
+  assert.equal(state.messages[0].stockId, stock.id)
+  assert.equal(state.messages[0].scene, '缺药上报')
+  const m = c.messages.find((m) => m.reason === '发送失败')
+  await req('messages/manage', { action: 'cancel', id: m.id, patientId: m.patientId })
+  await req('tasks/update', { action: 'retry', id: m.taskId, date: c.today }, 'PUT', 422)
+  assert.equal((await req('overview')).tasks.find((t) => t.id === m.taskId).delivery, '发送失败')
+})
