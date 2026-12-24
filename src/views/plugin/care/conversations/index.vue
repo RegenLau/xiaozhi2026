@@ -1,11 +1,11 @@
 <template>
   <CareFrame title="对话记录" hide-title>
     <PatientPane link-name :order="order" @hidden="summary = false">
-      <template #summary="{ patient }"
-        ><span class="xz-muted">{{
-          latest.get(patient.id)?.at.slice(5, 16) || '暂无互动'
-        }}</span></template
-      >
+      <template #summary="{ patient }">
+        <span class="xz-muted"
+          >最近互动：{{ latest.get(patient.id)?.at.slice(5, 16) || '暂无互动' }}</span
+        >
+      </template>
       <template #actions="{ patient }">
         <ElButton v-if="can(805)" @click="summary = true">设备摘要</ElButton>
         <ElButton
@@ -194,23 +194,26 @@
   .facts {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    background: var(--xz-pale);
-    padding: 16px 20px;
-    border-radius: 9px;
-    margin: 20px 0;
     gap: 8px;
+    padding: 16px 20px;
+    margin: 20px 0;
+    background: var(--xz-pale);
+    border-radius: 9px;
   }
+
   .facts b {
     display: block;
     margin-top: 4px;
     font-size: 18px;
   }
+
   .filters {
     flex-wrap: wrap;
   }
+
   .timeline {
+    max-height: max(375px, calc(100vh - 433px));
     margin-top: 14px;
     overflow: auto;
-    max-height: max(375px, calc(100vh - 433px));
   }
 </style>

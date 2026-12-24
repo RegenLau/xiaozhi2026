@@ -1184,7 +1184,7 @@ function taskWrite(c, b) {
       (b.note || '')
   )
 }
-function deviceWrite(c, b, edit) {
+function deviceWrite(c, b, edit, initialWifi = '未连接') {
   const { code, kind, alias } = b
   check(validText(alias, 30), '请填写设备别名')
   if (edit) {
@@ -1219,7 +1219,7 @@ function deviceWrite(c, b, edit) {
     bound: '',
     version: b.version || '待同步',
     battery: b.battery ?? null,
-    wifi: b.online ? '信号良好' : '未连接',
+    wifi: b.online ? '信号良好' : initialWifi,
     mini: false,
     log: [],
     memories: [],
@@ -1239,6 +1239,19 @@ function deviceWrite(c, b, edit) {
   return d.id
 }
 function deviceAction(c, b) {
+  if (b.action === 'register') {
+    check(validText(b.mac, 32), '请填写设备 MAC 地址')
+    const raw = b.mac.trim()
+    const mac = /^[\da-f]{12}$/i.test(raw) ? raw.match(/../g).join(':') : raw
+    let number = 1000 + nextId(c.devices)
+    while (c.devices.some((d) => d.code === 'XZ-' + number || d.sn === 'XZ-' + number)) number++
+    return deviceWrite(
+      c,
+      { kind: '音箱', code: 'XZ-' + number, alias: b.alias, mac },
+      false,
+      '待同步'
+    )
+  }
   if (b.action === 'refresh') {
     for (const d of c.devices) {
       if (d.online) d.heartbeat = c.clock
@@ -1247,7 +1260,11 @@ function deviceAction(c, b) {
     return
   }
   const d = find(c.devices, b.id)
-  if (b.action === 'mini') {
+  if (b.action === 'rename') {
+    check(validText(b.alias, 30), '请填写 1 至 30 个字符的设备名称')
+    d.alias = b.alias.trim()
+    return d.id
+  } else if (b.action === 'mini') {
     check(d.kind === '音箱' && d.patientId, '请先分配音箱')
     d.mini = !d.mini
     logDevice(d, d.patientId, d.mini ? '扫码绑定小程序' : '解除小程序绑定')

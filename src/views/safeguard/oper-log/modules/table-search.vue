@@ -25,15 +25,7 @@
     </el-col>
     <el-col v-bind="setSpan(12)" v-show="isExpanded">
       <el-form-item label="操作时间" prop="create_time">
-        <el-date-picker
-          v-model="formData.create_time"
-          type="datetimerange"
-          range-separator="至"
-          start-placeholder="开始时间"
-          end-placeholder="结束时间"
-          value-format="YYYY-MM-DD HH:mm:ss"
-          clearable
-        />
+        <SaLogTimeRange v-model="formData.create_time" />
       </el-form-item>
     </el-col>
   </sa-search-bar>

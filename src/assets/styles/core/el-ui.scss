@@ -487,6 +487,128 @@ html.dark .el-card {
   }
 }
 
+// 时间列表完整展开，避免滚轮滚动时误改选中值。保留组件原有的点击和键盘操作。
+.el-time-panel:has(.el-scrollbar) {
+  width: min(344px, 100vw - 32px);
+
+  .el-time-panel__content {
+    max-height: min(100vh - 100px, 400px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .el-time-panel__content,
+  .el-time-spinner__list {
+    &::before,
+    &::after {
+      display: none;
+    }
+  }
+
+  .el-time-spinner {
+    display: grid;
+    gap: 8px;
+    padding: 8px 12px 12px;
+  }
+
+  .el-time-spinner .el-time-spinner__wrapper {
+    width: 100%;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+
+    .el-scrollbar__wrap {
+      height: auto;
+    }
+
+    &::before {
+      display: block;
+      font-size: 12px;
+      line-height: 24px;
+      color: var(--el-text-color-secondary);
+      text-align: left;
+      content: '分钟';
+    }
+
+    &:first-child::before {
+      content: '小时';
+    }
+
+    &:nth-child(3)::before {
+      content: '秒';
+    }
+  }
+
+  .el-time-spinner__list {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+  }
+
+  .el-time-spinner__wrapper:first-child .el-time-spinner__list {
+    grid-template-columns: repeat(var(--hour-columns, 8), 1fr);
+  }
+
+  .el-time-spinner__item {
+    height: var(--time-cell-height, clamp(24px, 4vh, 32px));
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    line-height: var(--time-cell-height, clamp(24px, 4vh, 32px));
+    border-radius: var(--el-border-radius-base);
+
+    &.is-active:not(.is-disabled) {
+      color: var(--el-color-white);
+      background: var(--el-color-primary);
+    }
+  }
+}
+
+// 较矮的桌面窗口中并排显示时、分，给确认按钮留出空间。
+@media (width >= 480px) and (height <= 860px) {
+  .el-picker__popper > .el-time-panel:has(.el-scrollbar):not(:has(.has-seconds)) {
+    --hour-columns: 4;
+
+    width: min(450px, 100vw - 32px);
+
+    .el-time-spinner {
+      grid-template-columns: 4fr 10fr;
+      gap: 16px;
+    }
+  }
+}
+
+// 日期面板内的时间选项与日历对齐，起止时间共用双月面板的宽度。
+.el-date-picker__editor-wrap .el-time-panel {
+  --time-cell-height: 26px;
+
+  right: 0;
+  left: auto;
+  width: 308px;
+}
+
+.el-date-range-picker__time-header {
+  .el-date-range-picker__time-picker-wrap {
+    position: static;
+  }
+
+  .el-time-panel {
+    --time-cell-height: 27px;
+
+    right: 6px;
+    left: 6px;
+    width: auto;
+  }
+
+  .el-time-spinner.has-seconds {
+    --hour-columns: 12;
+
+    grid-template-columns: repeat(2, 1fr);
+
+    .el-time-spinner__wrapper:first-child {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
 // 优化树型菜单样式
 .el-tree-node__content {
   border-radius: 4px;

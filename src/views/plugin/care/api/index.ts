@@ -418,14 +418,17 @@ interface Actions {
   'patient/unbind': { id: number }
   'message/send': { macAddress: string; messageType: DeviceTestType; content: string }
   'memory/delete': { macAddress: string; memoryNodeId: string }
-  'devices/manage': {
-    ticket?: string
-    patientId?: number
-    id?: number
-    index?: number
-    text?: string
-    action: 'forget' | 'refresh' | 'mini' | 'refreshMemory' | 'clear' | 'upgrade'
-  }
+  'devices/manage':
+    | { action: 'register'; mac: string; alias: string }
+    | { action: 'rename'; id: number; alias: string }
+    | {
+        ticket?: string
+        patientId?: number
+        id?: number
+        index?: number
+        text?: string
+        action: 'forget' | 'refresh' | 'mini' | 'refreshMemory' | 'clear' | 'upgrade'
+      }
   'plans/manage': {
     id?: number
     patientId: number

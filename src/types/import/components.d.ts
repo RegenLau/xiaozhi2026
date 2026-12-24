@@ -154,6 +154,7 @@ declare module 'vue' {
     SaImageUpload: typeof import('./../../components/sai/sa-image-upload/index.vue')['default']
     SaImport: typeof import('./../../components/sai/sa-import/index.vue')['default']
     SaLabel: typeof import('./../../components/sai/sa-label/index.vue')['default']
+    SaLogTimeRange: typeof import('./../../components/sai/sa-log-time-range/index.vue')['default']
     SaMdEditor: typeof import('./../../components/sai/sa-md-editor/index.vue')['default']
     SaRadio: typeof import('./../../components/sai/sa-radio/index.vue')['default']
     SaSearchBar: typeof import('./../../components/sai/sa-search-bar/index.vue')['default']

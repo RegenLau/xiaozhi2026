@@ -1,10 +1,11 @@
 <template>
   <CareFrame title="设备管理" hide-title>
     <CareGrid
+      ref="list"
       section="devices"
       :filters="filters"
       label="设备列表"
-      hint="设备编号、MAC、别名或患者姓名"
+      hint="设备名称、MAC、编号或患者姓名"
       unit="台"
       @reset="Object.assign(filters, { category: '', mini: '' })"
     >
@@ -24,26 +25,38 @@
             ><ElOption v-for="s in ['已绑定', '未绑定']" :key="s" :value="s" /></ElSelect
         ></ElFormItem>
       </template>
-      <template #actions
-        ><ElButton
+      <template #actions>
+        <ElButton v-if="can(805)" type="primary" :icon="Plus" :disabled="busy" @click="editDevice()"
+          >添加设备</ElButton
+        >
+        <ElButton
           :loading="busy"
           @click="save('devices/manage', { action: 'refresh' }, '设备状态已刷新')"
           >刷新状态</ElButton
-        ></template
-      >
-      <ElTableColumn label="设备 / 编号" min-width="178" fixed="left">
-        <template #default="{ row }"
-          ><button class="xz-person" @click="showDevice(row.id)">
-            <span class="xz-avatar v1"
-              ><ElIcon><Headset /></ElIcon
-            ></span>
-            <span
-              ><b>{{ row.alias }}</b
-              ><small>{{ row.code }}</small
-              ><small>{{ row.mac }}</small></span
-            >
-          </button></template
         >
+      </template>
+      <ElTableColumn label="设备名称 / MAC" min-width="198" fixed="left">
+        <template #default="{ row }">
+          <div class="device-info">
+            <button class="xz-person" @click="showDevice(row.id)">
+              <span class="xz-avatar v1"
+                ><ElIcon><Headset /></ElIcon
+              ></span>
+              <span
+                ><b>{{ row.alias }}</b
+                ><small>{{ row.mac || '—' }}</small></span
+              >
+            </button>
+            <ElButton
+              v-if="can(805)"
+              link
+              :icon="EditPen"
+              title="修改设备名称"
+              :aria-label="'修改设备名称，' + row.alias"
+              @click="editDevice(row.id)"
+            />
+          </div>
+        </template>
       </ElTableColumn>
       <ElTableColumn label="设备状态" min-width="80"
         ><template #default="{ row }">
@@ -95,14 +108,16 @@
         </template></ElTableColumn
       >
     </CareGrid>
+    <DeviceForm v-if="ui.deviceForm && can(805)" @added="revealAdded" />
   </CareFrame>
 </template>
 <script setup lang="ts">
   import { matchingDevices } from '../services'
-  import { Headset } from '@element-plus/icons-vue'
+  import { EditPen, Headset, Plus } from '@element-plus/icons-vue'
   import { useCarePage, deviceCategory } from '../model'
   import CareFrame from '../modules/CareFrame.vue'
   import CareGrid from '../modules/CareGrid.vue'
+  import DeviceForm from './DeviceForm.vue'
   defineOptions({ name: 'CareDevices' })
   const {
     state,
@@ -116,11 +131,22 @@
     binding,
     startIntake,
     showDevice,
+    editDevice,
     showPatient
   } = useCarePage()
   const route = useRoute()
+  const list = ref<InstanceType<typeof CareGrid>>()
   const filters = reactive({ category: String(route.query.category || ''), mini: '' })
   if (restored) Object.assign(filters, restored.filters)
+  function revealAdded() {
+    if (
+      grid.page > 1 ||
+      grid.keyword ||
+      filters.mini === '已绑定' ||
+      (filters.category && filters.category !== '待分配')
+    )
+      list.value?.reset()
+  }
   const summaries = computed(() => {
     const devices = matchingDevices(state.value, grid.keyword, filters.mini)
     return ['', '在线', '离线', '待分配'].map((name) => ({
@@ -129,3 +155,22 @@
     }))
   })
 </script>
+<style scoped>
+  .device-info {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+  }
+
+  .device-info .el-button {
+    flex: none;
+    width: 24px;
+    color: var(--xz-soft);
+
+    --el-component-custom-height: 24px;
+  }
+
+  .device-info .el-button:hover {
+    color: var(--xz-blue);
+  }
+</style>

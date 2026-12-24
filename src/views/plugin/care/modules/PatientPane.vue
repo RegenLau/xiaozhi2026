@@ -30,7 +30,6 @@
               >{{ !primary(p.id) ? '未绑定' : primary(p.id)?.online ? '在线' : '离线' }}</span
             >
           </span>
-          <small v-if="p.rx">{{ p.rx }}</small>
           <div class="summary"><slot name="summary" :patient="p" /></div>
         </button>
         <ElEmpty v-if="!people.length" :image-size="60" description="没有匹配患者" />
@@ -53,20 +52,14 @@
                 >
                 <template v-else>{{ selected.name }}</template>
                 <span class="xz-muted">{{
-                  [selected.gender, selected.age ? selected.age + ' 岁' : '', selected.rx]
+                  [selected.gender, selected.age ? selected.age + ' 岁' : '']
                     .filter(Boolean)
                     .join(' · ')
                 }}</span></h2
               >
-              <small v-if="can(802)">{{
-                [
-                  selected.pharmacist ? '管理药师 ' + selected.pharmacist : '',
-                  selected.diagnosis,
-                  selected.allergy ? '过敏史 ' + selected.allergy : ''
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              }}</small>
+              <small v-if="can(802) && selected.pharmacist"
+                >管理药师 {{ selected.pharmacist }}</small
+              >
             </div>
           </div>
           <div class="xz-line"
@@ -139,113 +132,137 @@
 </script>
 <style scoped>
   .patient-pane {
-    padding: 0;
     display: grid;
     grid-template-columns: clamp(238px, 20vw, 300px) minmax(0, 1fr);
     min-height: 610px;
+    padding: 0;
     overflow: hidden;
   }
+
   .profile-link {
-    color: var(--xz-blue);
-    font: inherit;
     margin-right: 6px;
+    font: inherit;
+    color: var(--xz-blue);
   }
+
   .profile-link:hover {
     text-decoration: underline;
   }
+
   .plan-pane {
+    grid-template-rows: minmax(0, 1fr);
     height: max(440px, calc(100dvh - 132px));
     min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
   }
+
   .plan-pane.with-heading {
     height: max(440px, calc(100dvh - 180px));
   }
+
   .plan-pane aside {
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
+
   .plan-pane .patient-options {
     min-height: 0;
     max-height: none;
     overflow-y: auto;
   }
+
   .plan-pane .patient-content {
-    padding-block: 0;
     min-height: 0;
+    padding-block: 0;
   }
+
   .plan-pane .selected-pane {
     display: flex;
     flex-direction: column;
     height: 100%;
   }
+
   .plan-pane .banner {
     flex: none;
     padding-top: 18px;
   }
+
   .banner > .xz-line:first-child {
     flex: 1;
     min-width: 205px;
     overflow-wrap: anywhere;
   }
+
   aside {
     border-right: 1px solid var(--xz-line);
   }
+
   .choose {
     display: grid;
     gap: 14px;
     padding: 20px 18px 16px;
   }
+
   .patient-options {
     max-height: max(500px, calc(100vh - 285px));
-    overflow: auto;
     padding: 0 10px 14px;
+    overflow: auto;
   }
+
   .patient-options button {
     display: block;
     width: 100%;
     padding: 13px 12px;
     text-align: left;
-    border-radius: 8px;
-    border: 1px solid transparent;
     overflow-wrap: anywhere;
+    border: 1px solid transparent;
+    border-radius: 8px;
   }
+
   .patient-options button:hover {
     background: var(--xz-pale);
   }
+
   .patient-options button[aria-pressed='true'] {
     background: color-mix(in srgb, var(--xz-blue) 6%, var(--xz-bg));
     border-color: color-mix(in srgb, var(--xz-blue) 22%, var(--xz-line));
   }
+
   .patient-options button[aria-pressed='true'] b {
     color: var(--xz-blue);
   }
+
   .summary {
     margin-top: 6px;
     font-size: 13px;
   }
+
   .patient-content {
-    padding: 20px 24px;
     min-width: 0;
+    padding: 20px 24px;
   }
+
   .banner {
+    flex-wrap: wrap;
     padding-bottom: 17px;
     border-bottom: 1px solid var(--xz-line);
-    flex-wrap: wrap;
   }
+
   .banner .xz-avatar {
     width: 42px;
     height: 42px;
     border-radius: 50%;
   }
+
   .banner .xz-muted {
     font-weight: 400;
   }
-  @media (max-width: 980px) {
+
+  @media (width <= 980px) {
     .patient-pane {
       grid-template-columns: 210px minmax(0, 1fr);
     }
+
     .patient-content {
       padding: 16px;
     }

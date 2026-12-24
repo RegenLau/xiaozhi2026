@@ -65,6 +65,8 @@ function audit(state, req, res, name) {
     respond: '响应',
     create: '创建',
     save: '新增',
+    register: '登记设备',
+    rename: '修改设备名称',
     add: '新增',
     delete: '删除',
     daily: '保存今日调整',
@@ -378,7 +380,9 @@ export function setupPreview(app, state, routeMenuTree) {
         return deny()
       if (
         path === '/care/devices/manage' &&
-        !['mini', 'forget', 'test', 'refreshMemory', 'refresh'].includes(body.action)
+        !['mini', 'forget', 'test', 'refreshMemory', 'refresh', 'register', 'rename'].includes(
+          body.action
+        )
       )
         return deny()
       if (

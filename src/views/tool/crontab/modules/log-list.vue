@@ -10,15 +10,7 @@
     <div class="art-full-height">
       <div class="flex justify-between items-center">
         <ElSpace wrap>
-          <el-date-picker
-            v-model="searchForm.create_time"
-            type="datetimerange"
-            range-separator="至"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            clearable
-          />
+          <SaLogTimeRange v-model="searchForm.create_time" />
         </ElSpace>
         <ElSpace wrap>
           <ElButton class="reset-button" @click="handleReset" v-ripple>

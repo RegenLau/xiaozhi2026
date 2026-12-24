@@ -13,15 +13,7 @@
       </ElFormItem>
       <template v-if="section === 'log'" #more>
         <ElFormItem label="操作时间" class="log-time">
-          <ElDatePicker
-            v-model="form.create_time"
-            type="datetimerange"
-            range-separator="至"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            clearable
-          />
+          <SaLogTimeRange v-model="form.create_time" />
         </ElFormItem>
       </template>
     </ListSearch>
@@ -139,19 +131,24 @@
     min-height: 0;
     padding-bottom: 0;
   }
+
   .settings-search .xz-list-tabs {
     margin-bottom: 0;
   }
+
   .settings-search :deep(.search-more .log-time) {
     flex-basis: 490px;
   }
+
   .log-time :deep(.el-date-editor) {
     width: 100%;
   }
-  @media (max-width: 640px) {
+
+  @media (width <= 640px) {
     .settings-search + :deep(.art-table-card .el-table-fixed-column--right) {
       position: relative !important;
     }
+
     .settings-search + :deep(.art-table-card .el-table-fixed-column--right::before) {
       display: none;
     }

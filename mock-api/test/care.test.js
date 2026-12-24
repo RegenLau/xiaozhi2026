@@ -766,6 +766,90 @@ test('一次调整不改变次日或长期计划，暂停和恢复可追踪', as
     assert.equal(result.tasks.find((r) => r.id === row.id).status, status)
   }
 })
+test('按 MAC 登记待分配音箱，重复、无效或过期的请求不新增设备', async (t) => {
+  const { req, c } = await startCareServer(t, 'R_DEVICE')
+  const register = { action: 'register', alias: ' 小智音箱 A1B2 ', mac: '30-ed-a0-b1-a1-b2' }
+  for (const mac of ['', '30:ED:A0:B1:A1', 'https://example.org', c.devices[0].mac, null]) {
+    await req('devices/manage', { ...register, mac }, 'PUT', 422)
+  }
+  await req('devices/manage', { ...register, alias: '  ' }, 'PUT', 422)
+  const result = await req('devices/manage', {
+    ...register,
+    code: 'XZ-0000',
+    online: true,
+    patientId: c.patients[0].id,
+    battery: 100
+  })
+  const d = result.devices[0]
+  assert.equal(d.id, result.savedId)
+  assert.equal(d.alias, '小智音箱 A1B2')
+  assert.equal(d.mac, '30:ED:A0:B1:A1:B2')
+  assert.match(d.code, /^XZ-\d+$/)
+  assert.notEqual(d.code, 'XZ-0000')
+  assert.ok(!c.devices.some((old) => old.code === d.code))
+  assert.equal(d.patientId, 0)
+  assert.equal(d.mini, false)
+  assert.equal(d.online, false)
+  assert.equal(d.battery, null)
+  assert.equal(d.version, '待同步')
+  await req('devices/manage', { ...register, mac: d.mac }, 'PUT', 422)
+  await req('devices/manage', { ...register, mac: '30eda0b1a1b2' }, 'PUT', 422)
+  await req(
+    'devices/manage',
+    { ...register, mac: '30eda0b1a1b3', revision: c.revision },
+    'PUT',
+    422
+  )
+  const after = await req('overview')
+  assert.equal(after.revision, c.revision + 1)
+  assert.equal(after.devices.length, c.devices.length + 1)
+  assert.deepEqual(after.devices[0], d)
+  const next = await req('devices/manage', { ...register, mac: '30eda0b1a1b3' })
+  assert.equal(next.devices[0].mac, '30:ED:A0:B1:A1:B3')
+  assert.notEqual(next.devices[0].code, d.code)
+})
+
+test('修改音箱名称不改变设备标识、连接状态或绑定关系，并校验权限和数据范围', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const d = c.devices.find((row) => row.patientId && row.online)
+  const rename = { action: 'rename', id: d.id, alias: '诊室音箱' }
+  await req('devices/manage', { ...rename, alias: ' ' }, 'PUT', 422)
+  await req('devices/manage', { ...rename, alias: '测'.repeat(31) }, 'PUT', 422)
+  const saved = await req('devices/manage', {
+    ...rename,
+    online: false,
+    mac: '30:ED:A0:B1:A1:B2',
+    patientId: 0
+  })
+  assert.deepEqual(
+    saved.devices.find((row) => row.id === d.id),
+    { ...d, alias: rename.alias }
+  )
+  await req('/core/role/dataPermission', { id: 801, care_scope: '本人管理' }, 'POST')
+  await switchTo('R_PHARMACIST')
+  const scoped = await req('overview')
+  const hidden = c.devices.find((row) => !scoped.devices.some((item) => item.id === row.id))
+  await req('devices/manage', { ...rename, id: hidden.id }, 'PUT', 422)
+  await switchTo('R_CARE_ADMIN')
+  const { menus } = await req('/core/role/getMenuByRole?id=801')
+  await req(
+    '/core/role/menuPermission',
+    {
+      id: 801,
+      menu_ids: menus.map((m) => m.id).filter((id) => id !== 805)
+    },
+    'POST'
+  )
+  await switchTo('R_PHARMACIST')
+  await req('devices/manage', rename, 'PUT', 403)
+  await req(
+    'devices/manage',
+    { action: 'register', mac: '30:ED:A0:B1:A1:B2', alias: '音箱' },
+    'PUT',
+    403
+  )
+})
+
 test('从建档、设备分配到跨日计划生效。拒绝冲突计划及重复提醒时点', async (t) => {
   const { req, c } = await startCareServer(t, 'scaffold')
   const device = { kind: '音箱', code: 'XZ-2323', alias: '验收设备' }

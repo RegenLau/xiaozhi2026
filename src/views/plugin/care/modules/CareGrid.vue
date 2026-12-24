@@ -195,6 +195,7 @@
     await refresh()
     if (paginated.value) await fetchData()
   }
+  defineExpose({ reset })
   watch(
     () => [...Object.values(props.filters), listDate.value],
     () => {
@@ -211,26 +212,33 @@
   .xz-list {
     container: list / inline-size;
   }
+
   .xz-list > .xz-grid {
     padding: 16px 18px;
   }
+
   .xz-list-search + .xz-grid {
     margin-top: 14px;
   }
+
   .xz-grid :deep(#art-table-header) {
     flex-wrap: wrap;
     row-gap: 10px;
+
     .xz-line {
       flex-wrap: wrap;
+
       .el-button + .el-button {
         margin-left: 0;
       }
     }
   }
+
   @container list (max-width: 540px) {
     .xz-grid :deep(.el-table-fixed-column--right),
     .xz-grid :deep(.el-table-fixed-column--left) {
       position: relative !important;
+
       &::before {
         display: none;
       }

@@ -91,6 +91,9 @@ importers:
       xlsx:
         specifier: ^0.18.5
         version: 0.18.5
+      zxing-wasm:
+        specifier: 3.1.9
+        version: 3.1.9(@types/emscripten@1.41.6)
     devDependencies:
       '@commitlint/cli':
         specifier: ^19.4.1
@@ -1965,6 +1968,12 @@ packages:
     resolution:
       {
         integrity: sha512-7uz5EHdzz2TqoMfV7ee61Egf5y6NkcO4FB/1iCCQnbeiI1F3xzv3vK5dBCXUCLQgGYS+mUeigK1iKQzvED+QnQ==
+      }
+
+  '@types/emscripten@1.41.6':
+    resolution:
+      {
+        integrity: sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg==
       }
 
   '@types/estree@1.0.8':
@@ -7243,6 +7252,14 @@ packages:
         integrity: sha512-41dFXEEXuJpNecuUQq6JlbybmnHaqqpGlbH1yxnA5V9MMP4SbohSVZsJIwz+zdjQXSSlR1Vc34EgH1zxyTDvhg==
       }
 
+  zxing-wasm@3.1.9:
+    resolution:
+      {
+        integrity: sha512-JcAPYEebzxAg739eg3d3x9CQEFFDL/kjeFExjAT976w2ULqdOz5spxSZhi+QC/Ge8vF6Q8jGHhNsjGtoNSeu/Q==
+      }
+    peerDependencies:
+      '@types/emscripten': '>=1.39.11'
+
 snapshots:
   '@antfu/utils@0.7.10': {}
 
@@ -8410,6 +8427,8 @@ snapshots:
   '@types/conventional-commits-parser@5.0.1':
     dependencies:
       '@types/node': 24.8.1
+
+  '@types/emscripten@1.41.6': {}
 
   '@types/estree@1.0.8': {}
 
@@ -11619,3 +11638,7 @@ snapshots:
   zrender@6.0.0:
     dependencies:
       tslib: 2.3.0
+
+  zxing-wasm@3.1.9(@types/emscripten@1.41.6):
+    dependencies:
+      '@types/emscripten': 1.41.6

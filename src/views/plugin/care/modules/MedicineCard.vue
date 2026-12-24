@@ -61,13 +61,13 @@
       <div v-for="(slot, i) in item.slots" :key="i" class="med-slot">
         <div class="slot-fields">
           <ElTimePicker
-            :model-value="slot.time"
+            v-model="slot.time"
             :aria-label="'第' + (i + 1) + '次提醒时间'"
             :clearable="false"
             value-format="HH:mm"
             format="HH:mm"
             placeholder="选择时间"
-            @change="setTime(slot, $event)"
+            @change="detachFromRoutine(slot)"
           />
           <ElSelect
             v-model="slot.guide"
@@ -103,8 +103,7 @@
   function sync(s: Slot) {
     s.time = slotTime(props.routine, s)
   }
-  function setTime(s: Slot, t: string) {
-    s.time = t
+  function detachFromRoutine(s: Slot) {
     s.anchor = -1
     s.offset = 0
   }
@@ -150,29 +149,34 @@
 
 <style scoped>
   .medicine-card {
-    margin: 12px 0;
-    border: 1px solid var(--xz-line);
-    background: var(--xz-bg);
-    border-radius: 10px;
     padding: 16px 18px;
+    margin: 12px 0;
+    background: var(--xz-bg);
+    border: 1px solid var(--xz-line);
+    border-radius: 10px;
     scroll-margin-top: 12px;
   }
+
   .med-identity {
     min-width: 0;
     overflow-wrap: anywhere;
   }
+
   .med-identity b {
     font-size: 16px;
   }
+
   .actions {
     flex: none;
   }
+
   .med-fields,
   .med-slots,
   .slot-fields {
     display: grid;
     gap: 12px;
   }
+
   .med-fields {
     grid-template-columns: minmax(156px, 1.08fr) minmax(148px, 1.12fr) minmax(111px, 0.85fr) minmax(
         148px,
@@ -180,95 +184,116 @@
       );
     margin-top: 16px;
   }
+
   .med-fields.compact {
     grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
     margin-top: 0;
   }
+
   .med-fields > div > span,
   .schedule-caption {
     display: block;
-    font-size: 13px;
     margin-bottom: 6px;
+    font-size: 13px;
   }
+
   .schedule-caption {
     display: flex;
     margin-top: 14px;
   }
+
   .med-fields > div,
   .slot-fields > *,
   .med-slot {
     min-width: 0;
   }
+
   .medicine-card :deep(.el-date-editor) {
     width: 100%;
     min-width: 0;
   }
+
   .med-slots {
     grid-template-columns: repeat(auto-fit, minmax(207px, 1fr));
     gap: 10px;
   }
+
   .med-slot {
     padding: 10px 10px 7px;
     background: var(--xz-pale);
     border-radius: 7px;
   }
+
   .med-slot small {
     margin-top: 6px;
   }
+
   .slot-fields {
     grid-template-columns: minmax(86px, 1fr) minmax(85px, 1fr);
     gap: 8px;
   }
+
   .slot-fields :deep(.el-input__wrapper),
   .slot-fields :deep(.el-select__wrapper) {
     padding-inline: 9px;
   }
+
   @container (min-width: 487px) {
     .med-slot:only-child {
       display: flex;
-      align-items: center;
       gap: 14px;
+      align-items: center;
       padding-bottom: 10px;
     }
+
     .med-slot:only-child .slot-fields {
       width: min(48%, 310px);
     }
+
     .med-slot:only-child small {
       margin-top: 0;
     }
   }
+
   @container (max-width: 940px) {
     .med-slots:has(> :nth-child(4)) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
+
   @container (max-width: 655px) {
     .med-fields {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
+
   @container (max-width: 486px) {
     .medicine-card {
       padding: 12px;
     }
+
     .med-slots,
     .med-slots:has(> :nth-child(4)) {
       grid-template-columns: 1fr;
     }
+
     .med-slot {
       display: flex;
-      align-items: center;
       flex-wrap: wrap;
       gap: 10px;
+      align-items: center;
     }
+
     .slot-fields {
       flex: 1;
     }
   }
+
   @container (max-width: 355px) {
     .med-fields {
       grid-template-columns: 1fr;
     }
+
     header {
       flex-wrap: wrap;
     }

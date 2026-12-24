@@ -40,11 +40,19 @@ export function matchesPatient(state: CareState, p: Person, keyword: string) {
   )
 }
 
+export function normalizeMac(value: string) {
+  const text = value.trim().toUpperCase().replaceAll('-', ':')
+  if (/^[0-9A-F]{12}$/.test(text)) return text.match(/../g)!.join(':')
+  return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(text) ? text : ''
+}
+
 export function matchingDevices(state: CareState, keyword: string, mini: string) {
   const patients = new Map(state.patients.map((p) => [p.id, p.name]))
+  const mac = normalizeMac(keyword)
   return state.devices.filter(
     (d) =>
-      matchesText(keyword, d.code, d.alias, d.sn, d.mac, patients.get(d.patientId)) &&
+      ((mac && d.mac === mac) ||
+        matchesText(keyword, d.code, d.alias, d.sn, d.mac, patients.get(d.patientId))) &&
       (!mini || mini === (d.mini ? '已绑定' : '未绑定'))
   )
 }
