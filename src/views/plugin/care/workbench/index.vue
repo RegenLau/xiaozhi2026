@@ -27,16 +27,18 @@
       </button>
     </div>
     <div class="home-grid">
-      <section class="xz-box" v-if="can(803)">
-        <div class="xz-split"
-          ><h2
+      <section v-if="can(803)" class="xz-box reminders">
+        <div class="xz-split reminder-header">
+          <h2
             >今日提醒执行 <span class="xz-count">{{ today.length }}</span></h2
-          ><ElButton link type="primary" @click="go('plans')">按患者查看 ›</ElButton></div
-        >
-        <div class="progress">
-          <span v-for="g in progress" :key="g.label" :class="['xz-dot', g.tone]"
-            >{{ g.label }} {{ g.n }}</span
           >
+          <dl v-if="today.length" class="progress">
+            <div v-for="g in progress" :key="g.label" :class="g.tone">
+              <dt>{{ g.label }}</dt>
+              <dd>{{ g.n }}</dd>
+            </div>
+          </dl>
+          <ElButton link type="primary" @click="go('plans')">按患者查看 ›</ElButton>
         </div>
         <div class="schedule">
           <div v-for="t in today" :key="t.id" class="xz-record event">
@@ -272,16 +274,82 @@
     grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
   }
 
-  .schedule {
-    max-height: 282px;
-    padding-right: 6px;
-    overflow: auto;
+  .reminders {
+    container: reminders / inline-size;
+  }
+
+  .reminder-header {
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--xz-line);
+  }
+
+  .reminder-header .xz-count {
+    padding-inline: 4px;
   }
 
   .progress {
     display: flex;
-    gap: 22px;
-    padding: 14px 0;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    padding-left: 20px;
+    border-left: 1px solid var(--xz-line);
+  }
+
+  .progress > div {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .progress dd {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 20px;
+    color: color-mix(in srgb, var(--tone) 90%, var(--xz-ink));
+  }
+
+  .schedule {
+    max-height: 324px;
+    padding-right: 6px;
+    overflow: auto;
+  }
+
+  @container reminders (max-width: 660px) {
+    .reminder-header,
+    .progress {
+      column-gap: 12px;
+    }
+
+    .progress {
+      padding-left: 12px;
+    }
+  }
+
+  @container reminders (max-width: 600px) {
+    .progress {
+      flex-basis: 100%;
+      justify-content: space-between;
+      order: 1;
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .schedule {
+      max-height: 282px;
+    }
+  }
+
+  @container reminders (max-width: 360px) {
+    .progress > div {
+      flex-direction: column;
+      gap: 4px;
+      align-items: center;
+    }
   }
 
   .event,
@@ -300,6 +368,7 @@
 
   .event button:last-child {
     justify-self: end;
+    margin-right: 16px;
   }
 
   .chat {

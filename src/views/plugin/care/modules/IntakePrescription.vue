@@ -83,10 +83,10 @@
           · {{ maskPhone(preview.patient.phone) }}</p
         >
         <ElForm class="xz-formgrid mt-3" label-position="top">
-          <ElFormItem v-if="patientId" label="处方编号" required>
+          <ElFormItem label="处方编号" required>
             <ElInput v-model.trim="number" maxlength="60" />
           </ElFormItem>
-          <ElFormItem v-if="patientId" label="诊断">
+          <ElFormItem label="诊断">
             <ElInput v-model="details.diagnosis" maxlength="200" />
           </ElFormItem>
           <ElFormItem label="开方医院"
@@ -112,14 +112,18 @@
       </div>
     </div>
     <ElForm
-      v-if="patientId && !preview && meds.length"
+      v-if="!preview && (!patientId || meds.length)"
       class="xz-formgrid mt-3"
       label-position="top"
     >
-      <ElFormItem label="处方编号" required>
-        <ElInput v-model.trim="number" maxlength="60" placeholder="请输入处方编号" />
+      <ElFormItem label="处方编号" :required="!!patientId">
+        <ElInput
+          v-model.trim="number"
+          maxlength="60"
+          :placeholder="patientId ? '请输入处方编号' : '手动登记处方时填写（选填）'"
+        />
       </ElFormItem>
-      <ElFormItem label="开方日期" required>
+      <ElFormItem v-if="patientId" label="开方日期" required>
         <ElDatePicker v-model="details.issued" value-format="YYYY-MM-DD" :clearable="false" />
       </ElFormItem>
     </ElForm>
@@ -186,7 +190,7 @@
     clear: []
   }>()
   const details = defineModel<RxDetails>('details', { required: true })
-  const number = defineModel<string>('number')
+  const number = defineModel<string>('number', { required: true })
   const reading = defineModel<boolean>('reading', { required: true })
 
   const { state } = useCare()
@@ -271,27 +275,33 @@
   .capture-nav {
     margin-bottom: 16px;
   }
+
   .med-summary {
     margin-top: 16px;
   }
+
   .manual-dose {
     width: 160px;
   }
+
   .rx-start:not(.with-image) {
     display: flex;
     flex-direction: column;
+    gap: 10px;
     align-items: stretch;
     text-align: center;
-    gap: 10px;
   }
+
   .rx-start {
     display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
     gap: 30px;
   }
+
   .rx-start.with-image {
     grid-template-columns: 1fr 1.1fr;
   }
+
   .intake-capture,
   .preview-paper {
     display: flex;
@@ -301,114 +311,135 @@
     background: var(--xz-pale);
     border-radius: 12px;
   }
+
   .intake-capture {
     gap: 16px;
     min-height: 292px;
-    border: 1px dashed color-mix(in srgb, var(--xz-blue) 36%, var(--xz-line));
     padding: 24px;
     text-align: center;
+    border: 1px dashed color-mix(in srgb, var(--xz-blue) 36%, var(--xz-line));
   }
+
   .intake-capture h2,
   .rx-start h3 {
     font-size: 17px;
-    color: var(--xz-ink);
     font-weight: 600;
+    color: var(--xz-ink);
   }
+
   .intake-capture h2 {
     font-size: 20px;
   }
+
   .intake-capture p {
-    color: var(--xz-soft);
     font-size: 13px;
     line-height: 1.6;
+    color: var(--xz-soft);
   }
+
   .intake-capture .xz-line {
-    margin-top: 6px;
     flex-wrap: wrap;
     justify-content: center;
+    margin-top: 6px;
   }
+
   .intake-capture.compact {
     min-height: 0;
     padding: 16px;
   }
+
   .compact .sheet-wrapper,
   .compact h2,
   .compact p,
   .compact small {
     display: none;
   }
+
   .compact .xz-line {
     margin-top: 0;
   }
+
   .sheet-wrapper {
     position: relative;
     margin-bottom: 4px;
   }
+
   .rx-sheet {
     width: 69px;
     height: 84px;
-    border-radius: 8px;
+    padding: 10px;
+    text-align: left;
     background: var(--xz-bg);
     border: 1px solid #aec7fb;
-    padding: 10px;
+    border-radius: 8px;
     box-shadow: 6px 6px 0 #9cbaff40;
-    text-align: left;
   }
+
   .rx-sheet strong,
   .rx-symbol {
     font-size: 24px;
     color: var(--xz-blue);
   }
+
   .rx-sheet span {
     display: block;
-    background: #c9daf9;
-    border-radius: 2px;
     height: 4px;
     margin-top: 6px;
+    background: #c9daf9;
+    border-radius: 2px;
   }
+
   .rx-sheet span:last-child {
     width: 60%;
   }
+
   .sheet-wrapper i {
     position: absolute;
     top: 46px;
-    height: 2px;
-    width: 103px;
     left: -17px;
+    width: 103px;
+    height: 2px;
     background: var(--xz-blue);
     box-shadow: 0 0 7px #357cf593;
   }
+
   .preview-paper {
     height: 348px;
-    overflow: hidden;
     padding: 14px 20px;
+    overflow: hidden;
   }
+
   .preview-paper .el-image {
     width: 100%;
     height: 100%;
     cursor: zoom-in;
   }
+
   .example-paper {
-    background: var(--xz-bg);
-    box-shadow: 0 2px 15px #13285712;
-    padding: 15px 24px;
     width: min(97%, 330px);
+    padding: 15px 24px;
     font-size: 12px;
     line-height: 1.6;
+    background: var(--xz-bg);
+    box-shadow: 0 2px 15px #13285712;
   }
+
   .example-paper h3 {
-    font-size: 16px;
     margin: 4px 0;
+    font-size: 16px;
   }
+
   .example-paper hr {
+    margin: 9px 0;
     border: 0;
     border-bottom: 1px solid var(--xz-line);
-    margin: 9px 0;
   }
+
   .example-paper p {
     margin-top: 6px;
   }
-  @media (max-width: 800px) {
+
+  @media (width <= 800px) {
     .rx-start,
     .rx-start.with-image {
       grid-template-columns: 1fr;

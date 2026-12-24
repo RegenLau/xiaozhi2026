@@ -235,9 +235,14 @@
     return undefined
   })
   const identity = computed(() => evidence.value?.recognized?.patient)
+  // 建档时药品可按用药方案调整，处方记录仍展示原始药品。
+  const hasRecordedItems = computed(() => record.value?.storedOnly !== undefined)
   const corrected = computed(() => {
     const data = evidence.value
-    if (record.value?.storedOnly === undefined || !data?.recognized || !data.items) return false
+    if (!data?.recognized || !data.items) return false
+    if (data.details && JSON.stringify(data.details) !== JSON.stringify(data.recognized.details))
+      return true
+    if (!hasRecordedItems.value) return false
     const fields = (m: Medicine) => [
       drugKey(m),
       m.dose,
@@ -246,14 +251,14 @@
       m.quantity,
       m.quantityUnit
     ]
-    return (
-      JSON.stringify(data.items.map(fields)) !== JSON.stringify(data.original.map(fields)) ||
-      JSON.stringify(data.details) !== JSON.stringify(data.recognized.details)
-    )
+    return JSON.stringify(data.items.map(fields)) !== JSON.stringify(data.original.map(fields))
   })
   const recorded = computed(() => corrected.value && !original.value)
   const drugs = computed(
-    () => (recorded.value ? evidence.value?.items : evidence.value?.original) ?? []
+    () =>
+      (recorded.value && hasRecordedItems.value
+        ? evidence.value?.items
+        : evidence.value?.original) ?? []
   )
   const details = computed(() =>
     recorded.value

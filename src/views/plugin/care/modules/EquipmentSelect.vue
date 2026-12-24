@@ -15,7 +15,8 @@
     <ElSelect
       :disabled="locked"
       :model-value="model.primary || undefined"
-      placeholder="扫描或输入设备编号、MAC，也可选择待分配音箱"
+      placeholder="扫描设备码、输入设备编号或 MAC，或选择未绑定的音箱"
+      no-data-text="暂无可绑定的音箱"
       filterable
       default-first-option
       clearable
@@ -58,7 +59,7 @@
 <script setup lang="ts">
   import PrescriptionCamera from './PrescriptionCamera.vue'
   import { Camera } from '@element-plus/icons-vue'
-  import { useCare } from '../model'
+  import { availableForIntake, useCare } from '../model'
   const props = defineProps<{ patientId: number; lockedIds?: number[] }>()
   const model = defineModel<{ primary: number; devices: number[] }>({ required: true })
   const { state, device, person } = useCare()
@@ -71,7 +72,7 @@
       (d) =>
         d.hospitalId &&
         d.hospitalId === (person(props.patientId)?.hospitalId || state.value.hospitalId) &&
-        (!d.patientId || d.patientId === props.patientId)
+        (props.patientId ? !d.patientId || d.patientId === props.patientId : availableForIntake(d))
     )
   )
   const file = ref<HTMLInputElement>(),
@@ -115,7 +116,7 @@
         )
       )
       if (candidates.length === 1 && !locked.value) pick(candidates[0].id)
-      else error.value = '未识别到唯一的待分配音箱，请检查设备码或输入编号'
+      else error.value = '未识别到唯一可绑定的音箱，请检查设备码或输入编号'
     } catch {
       error.value = '设备码读取失败，请重试或输入设备编号'
     }

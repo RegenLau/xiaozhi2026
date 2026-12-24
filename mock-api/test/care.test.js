@@ -118,6 +118,31 @@ test('拍摄处方建档、绑定音箱与用药方案一起保存，校验不�
   await req('patients/recognize', { example: true }, 'POST', 403)
   await req('patients/intake/save', input, 'POST', 403)
 })
+test('新增患者只接受未绑定患者且未绑定小程序的音箱，保存档案不绑定小程序', async (t) => {
+  const { c, req } = await startCareServer(t, 'R_CARE_ADMIN')
+  const assigned = c.devices.find((d) => d.patientId && !d.mini)
+  const linked = c.devices.find((d) => !d.patientId && d.mini)
+  const free = c.devices.find((d) => !d.patientId && !d.mini && !d.online)
+  const add = (d, expected, deviceId = 0) =>
+    req(
+      '/xiaozhiadmin/app/patient/add',
+      { ...c.examples.patient, devices: [d.id], primary: d.id, device_id: deviceId },
+      'POST',
+      expected
+    )
+  await add(assigned, 422)
+  await add(linked, 422)
+  await add(linked, 422, linked.id)
+  const unchanged = await req('overview')
+  assert.equal(unchanged.revision, c.revision)
+  assert.deepEqual(unchanged.devices, c.devices)
+  assert.equal(unchanged.patients.length, c.patients.length)
+  const saved = await add(free, 0)
+  const speaker = saved.devices.find((d) => d.id === free.id)
+  assert.equal(speaker.patientId, saved.savedId)
+  assert.equal(speaker.mini, false)
+})
+
 test('手动无设备建档，建档入口不允许覆盖已有患者，旧接口保留身份和重复校验', async (t) => {
   const { c, req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
   const fields = { ...c.examples.patient, devices: [], primary: 0, rx: '', history: '示例病史' }

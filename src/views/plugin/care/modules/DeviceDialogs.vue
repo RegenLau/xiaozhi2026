@@ -45,7 +45,10 @@
       >
       <template v-else-if="detail.hospitalId">
         <ElButton @click="binding(0, detail.id)">绑定已有患者</ElButton>
-        <ElButton v-if="can(802)" type="primary" @click="createPatient(detail.id)"
+        <ElButton
+          v-if="can(802) && availableForIntake(detail)"
+          type="primary"
+          @click="createPatient(detail.id)"
           >患者建档</ElButton
         >
       </template>
@@ -130,7 +133,7 @@
   import MiniBinding from './MiniBinding.vue'
   import DeviceTest from './DeviceTest.vue'
   import { readMemory, type DeviceMemory } from '../api/xiaozhi'
-  import { useCare, confirmAction } from '../model'
+  import { useCare, confirmAction, availableForIntake } from '../model'
   const { ui, device, person, state, hospitalName, can, busy, save, startIntake, binding, go } =
     useCare()
   const testing = computed(() => device(ui.testDevice))

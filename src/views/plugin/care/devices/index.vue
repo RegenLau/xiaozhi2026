@@ -117,10 +117,16 @@
             <ElButton v-if="row.patientId" link type="danger" @click="binding(row.patientId)"
               >解绑设备</ElButton
             >
-            <ElButton v-else-if="can(802)" type="primary" link @click="startIntake(row.id)"
+            <ElButton
+              v-else-if="can(802) && availableForIntake(row)"
+              type="primary"
+              link
+              @click="startIntake(row.id)"
               >患者建档</ElButton
             >
-            <ElButton v-else type="primary" link @click="binding(0, row.id)">分配</ElButton>
+            <ElButton v-else-if="!can(802)" type="primary" link @click="binding(0, row.id)"
+              >分配</ElButton
+            >
             <ElButton
               v-if="state.platform && !row.patientId"
               type="danger"
@@ -140,7 +146,7 @@
   import { matchingDevices } from '../services'
   import { EditPen, Headset, Plus } from '@element-plus/icons-vue'
   import type { Device } from '../api'
-  import { useCarePage, deviceCategory, confirmAction } from '../model'
+  import { useCarePage, deviceCategory, confirmAction, availableForIntake } from '../model'
   import CareFrame from '../modules/CareFrame.vue'
   import CareGrid from '../modules/CareGrid.vue'
   import DeviceForm from './DeviceForm.vue'

@@ -41,8 +41,7 @@
             <div>
               <h2>基本信息</h2>
               <dl class="xz-facts patient-facts">
-                <dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>诊断</dt
-                ><dd>{{ p.diagnosis || '未填写' }}</dd> <dt>管理药师</dt
+                <dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>管理药师</dt
                 ><dd>{{ p.pharmacist || '—' }}</dd> <dt>首次接诊</dt
                 ><dd>{{ p.firstPharmacist || '—' }}</dd> <dt>建档来源</dt
                 ><dd>{{ displayLabel(p.source) }}</dd> <dt>建档日期</dt><dd>{{ p.created }}</dd>
@@ -101,8 +100,7 @@
           </div>
           <dl class="xz-facts medical-history">
             <dt>过敏史及反应</dt
-            ><dd :class="{ allergy: p.allergy }">{{ p.allergy || '未填写' }}</dd> <dt>诊断</dt
-            ><dd>{{ p.diagnosis || '未填写' }}</dd> <dt>慢病史</dt
+            ><dd :class="{ allergy: p.allergy }">{{ p.allergy || '未填写' }}</dd> <dt>慢病史</dt
             ><dd>{{ p.history || '未填写' }}</dd> <dt>既往史</dt><dd>{{ p.past || '未填写' }}</dd>
           </dl>
         </ElTabPane>

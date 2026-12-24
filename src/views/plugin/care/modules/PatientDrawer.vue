@@ -17,8 +17,7 @@
         <template v-if="state.platform"
           ><dt>所属医院</dt><dd>{{ hospitalName(p.hospitalId) }}</dd></template
         ><dt>手机号</dt><dd>{{ maskPhone(p.phone) }}</dd
-        ><dt>处方编号</dt><dd>{{ p.rx || '—' }}</dd> <dt>管理药师</dt><dd>{{ p.pharmacist }}</dd
-        ><dt>诊断</dt><dd>{{ p.diagnosis || '—' }}</dd> <dt>过敏史</dt
+        ><dt>管理药师</dt><dd>{{ p.pharmacist }}</dd> <dt>过敏史</dt
         ><dd>{{ p.allergy || '未填写' }}</dd>
         <template v-if="can(805)"
           ><dt>绑定设备</dt

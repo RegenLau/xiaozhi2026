@@ -183,7 +183,6 @@
             >{{ patient.code }} · {{ patient.age }} 岁 · {{ patient.pharmacist }}</small
           >
           <div v-if="patient" class="rx-patient"
-            ><p>诊断 {{ patient.diagnosis || '未填写' }}</p
             ><p :class="{ 'xz-warn': patient.allergy }"
               >过敏 {{ patient.allergy || '未填写' }}</p
             ></div

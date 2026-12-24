@@ -38,6 +38,7 @@ export const displayDay = (s: string) => {
 }
 export const maskPhone = (s: string) => s.replace(/^(\d{3})\d{4}/, '$1****')
 export const deviceName = (d?: Pick<Device, 'kind'>) => (d ? '小智音箱' : '未绑定')
+export const availableForIntake = (d?: Device) => !!d?.hospitalId && !d.patientId && !d.mini
 export const shortName = (p: Person) => p.name.slice(0, 1)
 export async function confirmAction(msg: string, title: string, button = '确认') {
   try {
@@ -277,7 +278,11 @@ export function useCarePage() {
         return
       }
       await selectHospital(device(deviceId)?.hospitalId)
-      if (error.value || !device(deviceId)) return
+      if (error.value) return
+    }
+    if (deviceId && !availableForIntake(device(deviceId))) {
+      ElMessage.warning('该音箱已不可用，请重新选择未绑定的音箱')
+      return
     }
     if (!state.value.staff.length) {
       ElMessage.warning('请先为本院开通药师或医院管理员账号')

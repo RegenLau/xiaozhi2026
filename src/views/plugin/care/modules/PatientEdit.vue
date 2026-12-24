@@ -83,10 +83,7 @@
         <ElEmpty v-if="!form.family.length" description="尚未添加联系人" :image-size="76" />
       </template>
       <template v-else>
-        <ElForm label-position="top"
-          ><ElFormItem label="诊断信息"
-            ><ElInput v-model="form.diagnosis" maxlength="200"
-          /></ElFormItem>
+        <ElForm label-position="top">
           <ElFormItem label="既往史"
             ><ElInput v-model="form.past" maxlength="200" placeholder="选填"
           /></ElFormItem>

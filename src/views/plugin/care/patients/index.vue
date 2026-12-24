@@ -37,7 +37,7 @@
         <ElTableColumn label="患者信息" :min-width="columnWidth(172, 152, 140)" fixed="left">
           <template #default="{ row }">
             <div class="patient-identity">
-              <PersonLabel :id="row.id" :detail="row.rx" :hide-detail="!row.rx" />
+              <PersonLabel :id="row.id" hide-detail />
             </div>
           </template>
         </ElTableColumn>

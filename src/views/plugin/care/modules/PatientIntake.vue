@@ -35,12 +35,18 @@
           </button>
         </template>
       </nav>
-      <div ref="content" class="intake-content" v-loading="reading">
+      <div
+        ref="content"
+        class="intake-content"
+        :class="{ 'device-step': step === 2 }"
+        v-loading="reading"
+      >
         <IntakePrescription
           v-if="step === 0"
           v-model:meds="meds"
           :routine="form.routine"
           :preview="receipt"
+          v-model:number="rx"
           v-model:details="details"
           v-model:reading="reading"
           @read="accept"
@@ -74,15 +80,6 @@
               />
               岁
             </ElFormItem>
-            <ElFormItem label="处方编号" :required="!!receipt"
-              ><ElInput
-                v-model.trim="form.rx"
-                maxlength="35"
-                :placeholder="receipt ? '请输入本次处方编号' : '选填'"
-            /></ElFormItem>
-            <ElFormItem label="诊断信息"
-              ><ElInput v-model="form.diagnosis" maxlength="200" placeholder="选填"
-            /></ElFormItem>
           </ElForm>
           <div v-if="similar.length" class="xz-callout">
             <b>发现可能已有的档案</b><p>请确认姓名和手机号，共用手机号不会自动合并。</p>
@@ -97,7 +94,6 @@
               <span v-else class="xz-muted">身份信息不一致</span>
             </div>
           </div>
-          <p class="xz-warn" v-if="rxConflict">处方编号已登记，请确认后更换。</p>
           <ElForm label-position="top" class="xz-formgrid patient-form">
             <ElFormItem label="管理药师"
               ><ElSelect v-model="form.pharmacist" :disabled="state.scope === '本人管理'"
@@ -140,35 +136,11 @@
           </div>
           <EquipmentSelect v-if="can(805)" v-model="binding" :patient-id="0" :locked-ids="locked" />
           <p v-else class="xz-hint">当前角色无设备分配权限，可先建档。</p>
-          <div v-if="can(805) && speaker" class="mini-panel">
-            <div class="xz-split">
-              <b>患者小程序</b>
-              <span v-if="speaker.mini && speaker.patientId" class="xz-dot green">已绑定</span>
-              <div v-else-if="ticket" class="xz-line">
-                <span class="xz-dot green">已扫码，保存后绑定</span>
-                <ElButton link @click="skip">取消关联</ElButton>
-              </div>
-              <ElButton v-else-if="!scanning" type="primary" plain @click="scanning = true"
-                >出示绑定码</ElButton
-              >
-              <ElButton v-else link @click="skip">跳过患者扫码</ElButton>
-            </div>
-            <MiniBinding
-              v-if="scanning"
-              :key="speaker.id"
-              :device-id="speaker.id"
-              :patient-id="0"
-              @scanned="scanned"
-            />
-            <p v-else-if="!ticket && !speaker.patientId" class="xz-hint">
-              可跳过扫码，稍后从患者详情补绑。
-            </p>
-          </div>
           <p class="xz-hint mt-4">仅保存档案时保留处方和设备，暂不创建提醒。</p>
         </template>
         <template v-else>
           <div class="xz-split mb-3"
-            ><b>{{ form.name }} · {{ form.rx || '无处方编号' }}</b
+            ><b>{{ [form.name, rx].filter(Boolean).join(' · ') }}</b
             ><span class="xz-muted">{{ delivery }}</span></div
           >
           <IntakePlan v-model:meds="meds" v-model:plan="plan" :routine="form.routine" />
@@ -200,7 +172,7 @@
           >
           <ElButton
             v-if="step < 2 || (step === 2 && can(803))"
-            :type="step === 0 && !receipt && !meds.length ? 'default' : 'primary'"
+            :type="step === 0 && !hasPrescription ? 'default' : 'primary'"
             :disabled="reading || busy"
             @click="next"
             >{{ nextLabel }}</ElButton
@@ -214,13 +186,11 @@
   </ElDialog>
 </template>
 <script setup lang="ts">
-  import { displayLabel } from '../services'
   import { Check } from '@element-plus/icons-vue'
   import { ElMessage } from 'element-plus'
   import type { Family, IntakeRecognition, Person, RxDetails } from '../api'
   import { useCare, deviceName, maskPhone, confirmAction, drugKey, slotTime } from '../model'
   import { prescriptionEntries, normalize, type Entry } from '../planning'
-  import MiniBinding from './MiniBinding.vue'
   import HistoryFields from './HistoryFields.vue'
   import EquipmentSelect from './EquipmentSelect.vue'
   import RoutineFields from './RoutineFields.vue'
@@ -237,13 +207,12 @@
   const nextLabel = computed(
     () =>
       [
-        receipt.value || meds.value.length ? '下一步，确认患者信息' : '跳过，手动录入',
+        hasPrescription.value ? '下一步，确认患者信息' : '跳过，手动录入',
         '下一步，设备绑定',
         '下一步，用药方案'
       ][step.value]
   )
   function goStep(index: number) {
-    if (index !== 2) scanning.value = false
     step.value = index
     nextTick(() => content.value?.scrollTo({ top: 0 }))
   }
@@ -256,8 +225,6 @@
     phone: '',
     gender: '',
     age: undefined as number | undefined,
-    rx: '',
-    diagnosis: '',
     pharmacist: staff,
     firstPharmacist: staff,
     focus: false,
@@ -267,6 +234,7 @@
     routine: [...state.value.routine]
   })
   const form = reactive(newPatient())
+  const rx = ref('')
   const receipt = ref<IntakeRecognition & { image?: string; source: string }>()
   const details = ref<RxDetails>({
     facility: '',
@@ -275,18 +243,9 @@
     prescriber: '',
     diagnosis: ''
   })
-  const reading = ref(false),
-    scanning = ref(false),
-    ticket = ref('')
-  function skip() {
-    ticket.value = ''
-    scanning.value = false
-  }
-  function scanned(value: string) {
-    ticket.value = value
-    scanning.value = false
-  }
+  const reading = ref(false)
   const meds = ref<Entry[]>([])
+  const hasPrescription = computed(() => !!(rx.value || receipt.value || meds.value.length))
   const dates = () => ({ start: today, end: '' })
   const plan = ref({ title: '日常用药计划', ...dates() })
   watch(
@@ -299,25 +258,21 @@
   )
   const locked = selected ? [selected.id] : []
   const binding = ref({ devices: [...locked], primary: selected?.id || 0 })
-  const speaker = computed(() => binding.value.devices.map(device).find((d) => d?.kind === '音箱'))
-  watch([() => speaker.value?.id, () => form.phone, () => form.name], skip)
   const delivery = computed(() => {
     const d = device(binding.value.primary)
     if (!d) return '未绑定音箱，暂不发送提醒'
     return '小智音箱 · ' + d.code + (d.online ? '，保存方案后下发' : '，离线待同步')
   })
-  const rxConflict = computed(() => state.value.prescriptions.find((r) => r.number === form.rx))
   const similar = computed(() =>
-    state.value.patients.filter(
-      (p) => p.id === rxConflict.value?.patientId || (form.phone && p.phone === form.phone)
-    )
+    state.value.patients.filter((p) => form.phone && p.phone === form.phone)
   )
   const matches = (p: Person) => p.name === form.name && p.phone === form.phone
   async function openExisting(p: Person) {
     if (
       !matches(p) ||
       !(await confirmAction(
-        '本次录入内容不会保存，设备不会绑定。',
+        (step.value === 0 ? '该处方已登记在此患者名下。' : '') +
+          '本次录入内容不会保存，设备不会绑定。',
         '打开已有档案',
         '放弃录入并查看'
       ))
@@ -328,7 +283,7 @@
   }
   async function accept(r: NonNullable<typeof receipt.value>) {
     if (
-      (receipt.value || form.name) &&
+      (receipt.value || rx.value || form.name) &&
       !(await confirmAction(
         '将更新处方图片、编号和识别信息。已添加的药品、联系人和选定音箱会保留。',
         '更新处方',
@@ -338,9 +293,9 @@
       return
     receipt.value = r
     details.value = { ...r.details }
-    Object.assign(form, r.patient)
-    form.rx = r.patient.rx
-    form.diagnosis = displayLabel(r.details.diagnosis)
+    const { rx: number, ...patient } = r.patient
+    rx.value = number
+    Object.assign(form, patient)
     for (const m of prescriptionEntries(r.meds, today)) {
       if (!meds.value.some((old) => drugKey(old) === drugKey(m))) meds.value.push(m)
     }
@@ -355,7 +310,7 @@
     )
       return
     receipt.value = undefined
-    form.rx = ''
+    rx.value = ''
   }
   function chooseMain(i: number) {
     form.family.forEach((f, index) => (f.primary = index === i))
@@ -394,12 +349,18 @@
       expanded.value = ['routine']
       return '请按时间顺序设置早餐、午餐、晚餐和睡眠时间'
     }
-    if (receipt.value && !form.rx) return '请填写处方编号'
-    if (rxConflict.value) return '该处方已登记，请确认处方编号'
   }
   function next() {
-    if (step.value === 0 && meds.value.length > 15)
-      return ElMessage.warning('每份方案最多添加 15 种药品')
+    if (step.value === 0) {
+      if (meds.value.length > 15) return ElMessage.warning('每份方案最多添加 15 种药品')
+      if (receipt.value && !rx.value) return ElMessage.warning('请在「处方单」中填写处方编号')
+      const conflict = rx.value && state.value.prescriptions.find((r) => r.number === rx.value)
+      if (conflict) {
+        const existing = similar.value.find((p) => p.id === conflict.patientId && matches(p))
+        if (existing) return openExisting(existing)
+        return ElMessage.warning('该处方已登记，请在「处方单」中核对处方编号')
+      }
+    }
     if (step.value === 1) {
       const warning = invalidPerson()
       if (warning) return ElMessage.warning(warning)
@@ -436,19 +397,17 @@
       {
         ...form,
         age: p.age!,
-        rx: form.rx,
+        rx: rx.value,
         contact: main ? main.name + '（' + main.relation + '）' : '',
         ...(can(805) ? binding.value : { devices: [], primary: 0 }),
         deviceId: context.deviceId,
-        checked: !!ticket.value,
-        ...(ticket.value ? { scanId: speaker.value?.id, ticket: ticket.value } : {}),
         source: receipt.value?.source || '手动建档',
         evidence: receipt.value
           ? {
               image: receipt.value.image,
               recognized: { patient: receipt.value.patient, details: receipt.value.details },
               source: receipt.value.source,
-              details: { ...details.value, diagnosis: form.diagnosis },
+              details: details.value,
               original: receipt.value.meds,
               items: meds.value.map(normalize)
             }
@@ -465,7 +424,7 @@
   async function cancel() {
     if (busy.value || reading.value) return
     if (
-      (receipt.value || form.name || meds.value.length || step.value > 1) &&
+      (hasPrescription.value || form.name || step.value > 1) &&
       !(await confirmAction('本次录入内容尚未保存，设备不会绑定。', '退出录入', '放弃录入'))
     )
       return
@@ -476,128 +435,155 @@
   :global(.el-dialog.intake-dialog > .el-dialog__body) {
     padding: 0 !important;
   }
+
   :global(.el-dialog.intake-dialog > .el-dialog__footer) {
     padding-top: 6px;
   }
+
   .patient-form :deep(.el-form-item__label) {
     margin-bottom: 6px !important;
   }
+
   .intake-title h2 {
     font-size: 19px;
     font-weight: 600;
     color: var(--xz-ink);
   }
+
   .intake-title,
   .intake-foot {
     padding: 3px 12px;
   }
+
   .progress-row {
     display: flex;
-    align-items: center;
     gap: 18px;
-    margin: 0 12px;
+    align-items: center;
     padding: 10px 18px 22px;
+    margin: 0 12px;
     border-bottom: 1px solid var(--xz-line);
   }
+
   .progress-row button {
     display: flex;
-    align-items: center;
     gap: 9px;
-    white-space: nowrap;
-    color: var(--xz-soft);
+    align-items: center;
     font-size: 15px;
+    color: var(--xz-soft);
+    white-space: nowrap;
   }
+
   .progress-row button:disabled {
     cursor: default;
   }
+
   .progress-row button span {
     display: grid;
     place-items: center;
     width: 28px;
     height: 28px;
     font-size: 14px;
+    background: var(--xz-pale);
     border: 1px solid var(--xz-line);
     border-radius: 50%;
-    background: var(--xz-pale);
   }
+
   .progress-row i {
+    flex: 1;
     height: 1px;
     background: var(--xz-line);
-    flex: 1;
   }
+
   .progress-row i.past {
     background: var(--xz-blue);
   }
+
   .progress-row button.current {
-    color: var(--xz-blue);
     font-weight: 600;
+    color: var(--xz-blue);
   }
+
   .progress-row button.current span {
+    color: white;
     background: var(--xz-blue);
     border-color: var(--xz-blue);
-    color: white;
   }
+
   .progress-row button.past {
     color: var(--xz-text);
   }
+
   .progress-row button.past span {
     color: var(--xz-blue);
-    border-color: var(--xz-blue);
     background: var(--xz-bg);
+    border-color: var(--xz-blue);
   }
+
   .intake-content {
-    max-height: min(650px, calc(100dvh - 226px));
     min-height: min(390px, 50vh);
-    overflow: auto;
+    max-height: min(650px, calc(100dvh - 226px));
     padding: 22px 14px 8px;
+    overflow: auto;
     scrollbar-gutter: stable;
   }
+
+  .intake-content.device-step {
+    min-height: 0;
+    padding-bottom: 24px;
+  }
+
   .intake-foot {
     padding-top: 15px;
     border-top: 1px solid var(--xz-line);
   }
+
   .patient-form {
     column-gap: 30px;
   }
-  .mini-panel {
-    margin-top: 20px;
-    padding-top: 18px;
-    border-top: 1px solid var(--xz-line);
-  }
+
   .birth {
     width: 100%;
   }
+
   .birth :deep(.el-input-number) {
     max-width: 117px;
   }
+
   .birth :deep(.el-date-editor) {
     flex: 1;
     min-width: 0;
   }
+
   .family :deep(.el-input) {
     max-width: 210px;
   }
-  @media (max-width: 740px) {
+
+  @media (width <= 740px) {
     .progress-row {
       gap: 6px;
       padding: 6px 0 12px;
       margin: 0;
     }
+
     .progress-row button {
       flex-direction: column;
-      font-size: 12px;
       gap: 4px;
+      font-size: 12px;
     }
+
     .intake-content {
       padding: 12px 3px;
     }
+
     .patient-form {
       grid-template-columns: 1fr;
     }
+
     .family,
     .intake-foot {
       flex-wrap: wrap;
     }
+
     .plan-summary {
       display: none;
     }

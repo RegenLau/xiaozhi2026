@@ -85,7 +85,7 @@
       <div v-if="task.due" class="xz-hint">下次跟进 {{ task.due }} · {{ task.owner }}</div>
       <template v-if="verify">
         <div class="xz-label">联系患者</div>
-        <p>{{ p?.name }} {{ p?.phone }} {{ p?.diagnosis }}</p>
+        <p>{{ p?.name }} {{ p?.phone }}</p>
         <p v-if="main">{{ main.name }}（{{ main.relation }}） {{ main.phone }} 主要联系人</p>
         <p v-if="p?.allergy" class="xz-warn">过敏史 {{ p.allergy }}</p>
         <ElButton link type="primary" @click="showPatient(task.patientId)">查看档案与计划</ElButton>

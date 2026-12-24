@@ -507,6 +507,7 @@ function patientWrite(c, b, isNew) {
   } else {
     const routine = b.routine || c.routine
     validateRoutine(routine)
+    if (b.primary) check(!find(c.devices, b.primary).mini, '该音箱已绑定小程序，请选择未绑定的音箱')
     c.patients.unshift({
       id,
       ...info,
