@@ -240,6 +240,30 @@
 </style>
 
 <style lang="scss" scoped>
+  .login-left-view {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    :deep(.logo) {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+    }
+
+    :deep(.left-img) {
+      position: static;
+      max-height: 60vh;
+      aspect-ratio: 4 / 3;
+      margin: 0;
+    }
+
+    :deep(.text-wrap) {
+      position: static;
+    }
+  }
+
   :deep(.el-select__wrapper) {
     height: 40px !important;
   }

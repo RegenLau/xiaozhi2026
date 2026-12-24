@@ -32,14 +32,12 @@
 </template>
 
 <script lang="ts">
-  import { carePreviewAccounts } from '@/api/auth'
+  import { hasCarePreviewRole } from '@/api/auth'
   import { useUserStore } from '@/store/modules/user'
 
   export function useCareSettings() {
     const user = useUserStore()
-    return computed(() =>
-      carePreviewAccounts.some((account) => user.getUserInfo.roles?.includes(account.role))
-    )
+    return computed(() => hasCarePreviewRole(user.getUserInfo.roles))
   }
 </script>
 

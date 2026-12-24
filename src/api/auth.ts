@@ -1,15 +1,20 @@
 import request from '@/utils/http'
 import { AppRouteRecord } from '@/types/router'
 
-export const carePreviewAccounts = [
-  { username: '江宁路 · 周药师', role: 'R_PHARMACIST' },
-  { username: '平台管理员', role: 'R_CARE_ADMIN' },
-  { username: '江宁路 · 医院管理员', role: 'R_BUSINESS' },
-  { username: '滨江医院 · 医院管理员', role: 'R_BUSINESS_B' },
-  { username: '江宁路 · 设备管理员', role: 'R_DEVICE' }
-] as const
+const carePreviewRoles = ['R_PHARMACIST', 'R_CARE_ADMIN', 'R_BUSINESS', 'R_BUSINESS_B', 'R_DEVICE']
 
-export type CarePreviewAccount = (typeof carePreviewAccounts)[number]
+export function hasCarePreviewRole(roles?: string[]) {
+  return carePreviewRoles.some((role) => roles?.includes(role))
+}
+
+export interface CarePreviewAccount {
+  role: string
+  label: string
+}
+
+export function fetchCarePreviewAccounts() {
+  return request.get<CarePreviewAccount[]>({ url: '/mock/care-preview' })
+}
 
 export function enterCarePreview(role = 'R_PHARMACIST') {
   return request.post<Api.Auth.LoginResponse & { home: string }>({

@@ -27,16 +27,16 @@
               ><ElRadio value="男">男</ElRadio><ElRadio value="女">女</ElRadio></ElRadioGroup
             ></ElFormItem
           >
-          <ElFormItem label="年龄" required
-            ><ElInputNumber
+          <ElFormItem label="年龄" required>
+            <ElInputNumber
               v-model="form.age"
               :min="0"
               :max="120"
               :precision="0"
               controls-position="right"
             />
-            岁</ElFormItem
-          >
+            <span class="ml-2">岁</span>
+          </ElFormItem>
           <ElFormItem label="管理药师"
             ><ElSelect v-model="form.pharmacist" :disabled="state.scope === '本人管理'"
               ><ElOption

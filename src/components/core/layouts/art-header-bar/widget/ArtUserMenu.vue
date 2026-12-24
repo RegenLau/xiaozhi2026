@@ -68,7 +68,7 @@
   import { useI18n } from 'vue-i18n'
   import { useRouter } from 'vue-router'
   import { ElMessageBox, ElMessage } from 'element-plus'
-  import { carePreviewAccounts } from '@/api/auth'
+  import { hasCarePreviewRole } from '@/api/auth'
   import { useUserStore } from '@/store/modules/user'
   import { mittBus } from '@/utils/sys'
 
@@ -80,9 +80,7 @@
 
   const { getUserInfo: userInfo } = storeToRefs(userStore)
   const userMenuPopover = ref()
-  const canSwitchAccount = computed(() =>
-    carePreviewAccounts.some((account) => userInfo.value.roles?.includes(account.role))
-  )
+  const canSwitchAccount = computed(() => hasCarePreviewRole(userInfo.value.roles))
 
   /**
    * 页面跳转

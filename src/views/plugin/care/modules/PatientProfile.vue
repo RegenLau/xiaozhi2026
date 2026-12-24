@@ -20,9 +20,9 @@
               </button>
               <span>{{ p.gender }} · {{ p.age }} 岁</span>
               <span v-if="state.platform">{{ hospitalName(p.hospitalId) }}</span>
-              <span v-if="p.allergy" class="allergy">
-                <ElIcon><WarningFilled /></ElIcon>过敏史 {{ p.allergy }}
-              </span>
+            </div>
+            <div v-if="p.allergy" class="allergy">
+              <ElIcon><WarningFilled /></ElIcon>过敏史 {{ p.allergy }}
             </div>
           </div>
         </div>
@@ -44,8 +44,7 @@
                 <dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>诊断</dt
                 ><dd>{{ p.diagnosis || '未填写' }}</dd> <dt>管理药师</dt
                 ><dd>{{ p.pharmacist || '—' }}</dd> <dt>首次接诊</dt
-                ><dd>{{ p.firstPharmacist || '—' }}</dd> <dt>处方编号</dt
-                ><dd>{{ p.rx || '未关联' }}</dd> <dt>建档来源</dt
+                ><dd>{{ p.firstPharmacist || '—' }}</dd> <dt>建档来源</dt
                 ><dd>{{ displayLabel(p.source) }}</dd> <dt>建档日期</dt><dd>{{ p.created }}</dd>
                 <dt>更新时间</dt><dd>{{ p.updated || p.created }}</dd>
               </dl>
@@ -122,16 +121,6 @@
           </div>
           <ElEmpty v-if="!p.family.length" description="暂无联系人" :image-size="76" />
         </ElTabPane>
-        <ElTabPane v-if="can(809)" name="对话记录" label="对话记录" lazy>
-          <div class="xz-split">
-            <h2>近期对话</h2>
-            <ElButton link type="primary" @click="go('conversations', { patientId: id })"
-              >查看全部 ›</ElButton
-            >
-          </div>
-          <ConversationMessage v-for="r in recent" :key="r.id" :record="r" :patient-name="p.name" />
-          <ElEmpty v-if="!recent.length" description="暂无对话记录" :image-size="76" />
-        </ElTabPane>
       </ElTabs>
     </div>
   </div>
@@ -141,7 +130,6 @@
   import { Star, StarFilled, WarningFilled } from '@element-plus/icons-vue'
   import { displayLabel } from '../services'
   import { useCare } from '../model'
-  import ConversationMessage from './ConversationMessage.vue'
   import PatientOverview from './PatientOverview.vue'
   import PatientRoutine from './PatientRoutine.vue'
   import PatientRecords from './PatientRecords.vue'
@@ -159,17 +147,10 @@
     showDevice,
     patientPlan,
     ui,
-    go,
     schedules
   } = useCare()
   const p = computed(() => person(props.id))
   const speaker = computed(() => primary(props.id))
-  const recent = computed(() =>
-    state.value.conversations
-      .filter((r) => r.patientId === props.id)
-      .sort((a, b) => b.at.localeCompare(a.at))
-      .slice(0, 10)
-  )
   const route = useRoute(),
     router = useRouter()
   const tab = computed({
@@ -177,7 +158,6 @@
       const section = String(route.query.section || '')
       if (
         ['基本档案', '日常作息', '病史与过敏', '联系信息'].includes(section) ||
-        (section === '对话记录' && can(809)) ||
         (section === '处方记录' && can(803))
       )
         return section
@@ -208,6 +188,7 @@
     flex: 1 1 355px;
     flex-wrap: nowrap;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .patient-name {
@@ -227,6 +208,11 @@
   .marked {
     font-size: 22px;
     color: #efa02d;
+  }
+
+  .identity .allergy {
+    display: flex;
+    margin-top: 2px;
   }
 
   .allergy {
@@ -285,7 +271,6 @@
     overflow-wrap: anywhere;
   }
 
-  .patient-name,
   .profile-content dd {
     overflow-wrap: anywhere;
   }

@@ -238,6 +238,19 @@ export function setupPreview(app, state, routeMenuTree) {
       })
     )
   }
+  app.get('/mock/care-preview', (_req, res) => {
+    const accounts = []
+    for (const [role, id] of shortcuts) {
+      const account = state.users.find((u) => u.id === id)
+      const scope = access(account)
+      if (!scope?.menus.some((menu) => menu.type === 2)) continue
+      const { hospital, active } = scope
+      const title =
+        role === 'R_PHARMACIST' ? account.realname : active.map((r) => r.name).join('、')
+      accounts.push({ role, label: hospital ? hospital.name + ' · ' + title : title })
+    }
+    res.set('Cache-Control', 'no-store').json(success(accounts))
+  })
   app.post('/mock/care-preview', (req, res) => {
     const id = shortcuts.get(req.body?.role || 'R_PHARMACIST')
     return login(

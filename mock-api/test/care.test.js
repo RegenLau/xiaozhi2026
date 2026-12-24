@@ -2218,3 +2218,31 @@ test('两院同时添加设备互不阻塞，同一台设备只能被一方领�
   await req('overview')
   await req('devices/manage', same, 'PUT', 422)
 })
+
+test('快捷登录按演示账号当前所属医院显示全名，改名不改变登录目标，停用后不再展示', async (t) => {
+  const { req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const list = () => req('/mock/care-preview')
+  const original = await list()
+  assert.equal(original.length, 5)
+  const hospital = (await req('/core/dept/index')).find((h) => h.id === 1)
+  const name = '东湖区第一人民医院'
+  await req('/core/dept/update', { id: hospital.id, name })
+  const renamed = await list()
+  assert.deepEqual(
+    renamed.map((a) => a.role),
+    original.map((a) => a.role)
+  )
+  for (const { role, label } of renamed) {
+    if (['R_PHARMACIST', 'R_BUSINESS', 'R_DEVICE'].includes(role))
+      assert.ok(label.startsWith(name + ' · '))
+    else assert.equal(label, original.find((a) => a.role === role).label)
+  }
+  await switchTo('R_BUSINESS')
+  assert.equal((await req('/core/system/user')).department.name, name)
+  await switchTo('R_CARE_ADMIN')
+  await req('/core/dept/update', { id: hospital.id, status: 2 })
+  assert.deepEqual((await list()).map((a) => a.role).sort(), ['R_BUSINESS_B', 'R_CARE_ADMIN'])
+  await req('/mock/care-preview', { role: 'R_BUSINESS' }, 'POST', 403)
+  await req('/core/dept/update', { id: hospital.id, status: 1 })
+  assert.deepEqual(await list(), renamed)
+})

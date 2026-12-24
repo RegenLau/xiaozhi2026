@@ -140,6 +140,18 @@
         v-model:meds="meds"
         v-model:plan="period"
         :routine="patient.routine?.length ? patient.routine : current?.routine || state.routine"
+      >
+        <template v-if="can(802) && can(803) && !patient.archived" #addOptions>
+          <ElDropdownItem :icon="DocumentAdd" @click="addingPrescription = true">
+            从新处方添加
+          </ElDropdownItem>
+        </template>
+      </IntakePlan>
+      <PrescriptionIntake
+        v-if="addingPrescription"
+        :patient="patient"
+        :draft="dirty"
+        @close="addingPrescription = false"
       />
       <div class="xz-line footer" v-if="dirty">
         <small>未保存的修改只影响当前患者的整体方案</small>
@@ -176,6 +188,7 @@
 </template>
 <script setup lang="ts">
   import { ElMessage } from 'element-plus'
+  import { DocumentAdd } from '@element-plus/icons-vue'
   import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
   import { useCare, confirmAction, drugKey, reminderTone, reminderStatus } from '../model'
   import { entry, normalize, prescriptionEntries, type Entry } from '../planning'
@@ -183,6 +196,7 @@
   import ScheduleDate from '../modules/ScheduleDate.vue'
   import IntakePlan from '../modules/IntakePlan.vue'
   import MedicineAmount from '../modules/MedicineAmount.vue'
+  import PrescriptionIntake from '../modules/PrescriptionIntake.vue'
   import PrescriptionLink from '../modules/PrescriptionLink.vue'
   const props = defineProps<{ patient: Person }>()
   const { state, ui, can, tasksFor, latestPlan, prescriptionsFor, primary, busy, save } = useCare()
@@ -202,6 +216,7 @@
       records.value[0]
   )
   const drug = ref('')
+  const addingPrescription = ref(false)
   const editing = ref(false)
   const draft = reactive({ id: '', drug: '', time: '', ...splitDose('') })
   type Adjustment = Pick<Task, 'id' | 'time' | 'dose'>
@@ -386,52 +401,63 @@
     flex-wrap: wrap;
     gap: 10px;
   }
+
   .mode {
     flex: none;
+    flex-wrap: wrap;
     padding: 14px 0;
     border-bottom: 1px solid var(--xz-line);
-    flex-wrap: wrap;
   }
+
   .plan-scroll {
     flex: 1;
     min-height: 0;
     margin-right: -16px;
   }
+
   .plan-scroll :deep(.el-scrollbar__view) {
     padding: 0 16px 14px 0;
   }
+
   .plan-scroll :deep(.el-scrollbar__wrap) {
     overscroll-behavior-y: contain;
   }
+
   .facts {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
     padding: 12px 16px;
     margin: 16px 0 18px;
     background: var(--xz-pale);
     border-radius: 9px;
-    gap: 8px;
   }
+
   .facts b {
-    font-size: 18px;
     display: block;
     margin-top: 4px;
+    font-size: 18px;
   }
+
   .slot-row {
     display: grid;
     grid-template-columns: 70px minmax(0, 1fr) 110px 100px;
-    align-items: center;
     gap: 12px;
+    align-items: center;
   }
+
   .slot-row strong {
     font-size: 18px;
   }
+
   .slot-row .el-button {
     justify-self: start;
   }
+
   .overall {
     margin-bottom: 14px;
   }
+
   .footer {
     justify-content: flex-end;
     margin-top: 14px;

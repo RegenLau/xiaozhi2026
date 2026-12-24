@@ -4,7 +4,25 @@
       <div class="xz-line"
         ><b>药品与提醒 · {{ meds.length }} 种</b>
       </div>
+      <ElDropdown v-if="$slots.addOptions" trigger="click" placement="bottom-end">
+        <ElButton :icon="Plus" type="primary" plain>
+          添加药品<ElIcon class="ml-1"><ArrowDown /></ElIcon>
+        </ElButton>
+        <template #dropdown>
+          <ElDropdownMenu>
+            <ElDropdownItem
+              :icon="Search"
+              :disabled="meds.length >= 15"
+              @click="pickAt = meds.length"
+            >
+              从药品库添加
+            </ElDropdownItem>
+            <slot name="addOptions" />
+          </ElDropdownMenu>
+        </template>
+      </ElDropdown>
       <ElButton
+        v-else
         :icon="Plus"
         type="primary"
         plain
@@ -32,7 +50,7 @@
 </template>
 <script setup lang="ts">
   import { ElMessage } from 'element-plus'
-  import { Plus } from '@element-plus/icons-vue'
+  import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
   import type { Plan, Product } from '../api'
   import { productEntry, type Entry } from '../planning'
   import MedicineCard from './MedicineCard.vue'

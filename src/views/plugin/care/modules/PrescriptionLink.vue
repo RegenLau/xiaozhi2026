@@ -14,27 +14,22 @@
     <template #header="{ titleId, titleClass }">
       <div class="rx-header">
         <span :id="titleId" :class="titleClass">{{ title }}</span>
-        <div class="pager">
-          <template v-if="multiple">
-            <ElButton
-              :icon="ArrowLeft"
-              :disabled="position === 0"
-              title="上一张"
-              aria-label="上一张处方"
-              @click="move(-1)"
-            />
-            <span aria-live="polite">{{ position + 1 }} / {{ records.length }}</span>
-            <ElButton
-              :icon="ArrowRight"
-              :disabled="position === records.length - 1"
-              title="下一张"
-              aria-label="下一张处方"
-              @click="move(1)"
-            />
-          </template>
-          <ElButton v-if="editable" class="add" :icon="Plus" type="primary" @click="start()"
-            >新增处方</ElButton
-          >
+        <div v-if="multiple" class="pager">
+          <ElButton
+            :icon="ArrowLeft"
+            :disabled="position === 0"
+            title="上一张"
+            aria-label="上一张处方"
+            @click="move(-1)"
+          />
+          <span aria-live="polite">{{ position + 1 }} / {{ records.length }}</span>
+          <ElButton
+            :icon="ArrowRight"
+            :disabled="position === records.length - 1"
+            title="下一张"
+            aria-label="下一张处方"
+            @click="move(1)"
+          />
         </div>
       </div>
     </template>
@@ -158,14 +153,14 @@
   <PrescriptionIntake
     v-if="intake && patient"
     :patient="patient"
-    :record="intake.record"
+    :record="intake"
     :draft="draft"
-    @saved="saved"
+    @saved="intake = undefined"
     @close="finish"
   />
 </template>
 <script setup lang="ts">
-  import { ArrowLeft, ArrowRight, ZoomIn, Plus } from '@element-plus/icons-vue'
+  import { ArrowLeft, ArrowRight, ZoomIn } from '@element-plus/icons-vue'
   import type { ImageInstance } from 'element-plus'
   import { displayLabel } from '../services'
   import { useCare, maskPhone, drugKey } from '../model'
@@ -183,7 +178,7 @@
   const editable = computed(
     () => props.toolbar && can(802) && can(803) && patient.value && !patient.value.archived
   )
-  const intake = ref<{ record?: Prescription }>()
+  const intake = ref<Prescription>()
   const title = computed(() =>
     props.toolbar ? '处方记录' : props.number ? '处方详情' : '处方识别记录'
   )
@@ -205,13 +200,9 @@
     imageFailed.value = false
     open.value = true
   }
-  function start(record?: Prescription) {
+  function start(record: Prescription) {
     open.value = false
-    intake.value = { record }
-  }
-  function saved(number: string, applied: boolean) {
-    selected.value = number
-    if (applied) intake.value = undefined
+    intake.value = record
   }
   function finish() {
     if (intake.value) open.value = true
@@ -274,126 +265,146 @@
   .rx-header,
   .pager {
     display: flex;
-    align-items: center;
     gap: 12px;
+    align-items: center;
   }
+
   .rx-header {
     justify-content: space-between;
     padding: 0 32px 0 8px;
   }
+
   .pager span {
-    font-size: 14px;
-    color: var(--el-text-color-regular);
     min-width: 42px;
-    text-align: center;
+    font-size: 14px;
     font-variant-numeric: tabular-nums;
+    color: var(--el-text-color-regular);
+    text-align: center;
   }
-  .pager .el-button:not(.add) {
-    padding: 0;
+
+  .pager .el-button {
     width: 32px;
     height: 32px;
+    padding: 0;
   }
-  .pager .add {
-    padding-inline: 14px;
-  }
+
   .rx-meta .apply {
     margin-left: auto;
   }
+
   .rx-detail {
     max-height: calc(90dvh - 85px);
+    padding: 0 8px 4px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 8px 4px;
   }
+
   .rx-meta {
     display: flex;
-    align-items: center;
-    gap: 6px 16px;
-    color: var(--xz-soft);
     flex-wrap: wrap;
+    gap: 6px 16px;
+    align-items: center;
     padding-bottom: 14px;
+    color: var(--xz-soft);
     border-bottom: 1px solid var(--xz-line);
   }
+
   .rx-layout-detail {
     display: grid;
     grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
     gap: 28px;
     padding-top: 16px;
   }
+
   .rx-layout-detail section {
     min-width: 0;
   }
+
   .rx-layout-detail section:first-child {
     position: sticky;
     top: 0;
     align-self: start;
   }
+
   .rx-title h2,
   h2.rx-title {
-    font-weight: 600;
     font-size: 16px;
+    font-weight: 600;
     color: var(--xz-ink);
   }
+
   .rx-title {
     display: flex;
     align-items: center;
     min-height: 36px;
     margin: 0 0 12px;
   }
+
   .picture {
-    height: clamp(300px, calc(90dvh - 211px), 506px);
-    padding: 12px;
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
+    height: clamp(300px, calc(90dvh - 211px), 506px);
+    padding: 12px;
     background: var(--xz-pale);
     border-radius: 8px;
   }
+
   .picture .el-image {
-    width: 100%;
-    height: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 100%;
+    height: 100%;
   }
+
   .picture :deep(.el-image__inner) {
     height: 100%;
     object-fit: contain;
   }
+
   .rx-facts {
-    margin: 0;
     grid-template-columns: 70px minmax(0, 1fr);
     gap: 10px;
+    margin: 0;
   }
+
   .rx-drugs {
-    border-top: 1px solid var(--xz-line);
-    margin-top: 18px;
     padding-top: 16px;
+    margin-top: 18px;
     font-size: 15px;
-    color: var(--xz-ink);
     font-weight: 600;
+    color: var(--xz-ink);
+    border-top: 1px solid var(--xz-line);
   }
+
   .drug-row {
     margin-top: 12px;
   }
+
   .drug-row + .drug-row {
-    border-top: 1px solid var(--xz-line);
     padding-top: 12px;
+    border-top: 1px solid var(--xz-line);
   }
+
   .drug-row span {
     white-space: nowrap;
   }
+
   .drug-row p {
     margin-top: 3px;
   }
-  @media (max-width: 760px) {
+
+  @media (width <= 760px) {
     .rx-layout-detail {
       grid-template-columns: 1fr;
       gap: 16px;
     }
+
     .rx-layout-detail section:first-child {
       position: static;
     }
+
     .picture {
       height: 300px;
     }
