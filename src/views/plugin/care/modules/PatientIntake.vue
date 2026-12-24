@@ -20,29 +20,29 @@
     </template>
     <div class="xz-body intake">
       <nav aria-label="建档步骤" class="progress-row">
-        <template v-for="(s, i) in steps" :key="s">
+        <template v-for="(s, i) in steps" :key="s.key">
           <i v-if="i" :class="{ past: step >= i }"></i>
           <button
             :class="{ past: step > i, current: step === i }"
             :aria-current="step === i ? 'step' : undefined"
-            :disabled="i >= step || busy || reading || (i === 0 && !can(803))"
+            :disabled="i >= step || busy || reading"
             @click="goStep(i)"
           >
             <span
               ><ElIcon v-if="step > i"><Check /></ElIcon
               ><template v-else>{{ i + 1 }}</template></span
-            >{{ s }}
+            >{{ s.label }}
           </button>
         </template>
       </nav>
       <div
         ref="content"
         class="intake-content"
-        :class="{ 'device-step': step === 2 }"
+        :class="{ 'device-step': current === 'device' }"
         v-loading="reading"
       >
         <IntakePrescription
-          v-if="step === 0"
+          v-if="current === 'prescription'"
           v-model:meds="meds"
           :routine="form.routine"
           :preview="receipt"
@@ -52,7 +52,7 @@
           @read="accept"
           @clear="clearReceipt"
         />
-        <template v-else-if="step === 1">
+        <template v-else-if="current === 'patient'">
           <div class="xz-split mb-3">
             <b>{{ receipt ? '确认处方中的患者信息' : '录入患者信息' }}</b>
             <span v-if="meds.length" class="xz-tag blue">已添加 {{ meds.length }} 种药品</span>
@@ -129,21 +129,34 @@
             /></ElCollapseItem>
           </ElCollapse>
         </template>
-        <template v-else-if="step === 2">
-          <div class="xz-split">
-            <b>{{ form.name }} · {{ maskPhone(form.phone) }}</b>
-            <span v-if="selected" class="xz-muted">已带入所选设备，保存后完成绑定</span>
-          </div>
-          <EquipmentSelect v-if="can(805)" v-model="binding" :patient-id="0" :locked-ids="locked" />
-          <p v-else class="xz-hint">当前角色无设备分配权限，可先建档。</p>
-          <p class="xz-hint mt-4">仅保存档案时保留处方和设备，暂不创建提醒。</p>
+        <template v-else-if="current === 'plan'">
+          <b>{{ [form.name, rx].filter(Boolean).join(' · ') }}</b>
+          <IntakePlan
+            v-model:meds="meds"
+            v-model:plan="plan"
+            :routine="form.routine"
+            empty-text="可添加药品，也可直接进入下一步，建档后再设置方案"
+          />
         </template>
         <template v-else>
-          <div class="xz-split mb-3"
-            ><b>{{ [form.name, rx].filter(Boolean).join(' · ') }}</b
-            ><span class="xz-muted">{{ delivery }}</span></div
-          >
-          <IntakePlan v-model:meds="meds" v-model:plan="plan" :routine="form.routine" />
+          <dl class="xz-callout intake-review">
+            <dt>患者信息</dt>
+            <dd
+              >{{ form.name }} · {{ form.gender }} · {{ form.age }} 岁 ·
+              {{ maskPhone(form.phone) }}</dd
+            >
+            <dt>用药方案</dt>
+            <dd>{{ withPlan ? planSummary : '暂不设置，建档后可补充' }}</dd>
+          </dl>
+          <template v-if="can(805)">
+            <EquipmentSelect v-model="binding" :patient-id="0" :locked-ids="locked" />
+            <p v-if="binding.primary" class="xz-hint"
+              >保存后为{{ form.name }}分配音箱{{
+                withPlan && device(binding.primary)?.online ? '并下发方案' : ''
+              }}。患者领取后可自行扫描设备二维码绑定小程序。</p
+            >
+          </template>
+          <p v-else class="xz-hint">当前角色无设备分配权限，可先建档。</p>
         </template>
       </div>
     </div>
@@ -151,35 +164,30 @@
       <div class="xz-split intake-foot">
         <div class="xz-line">
           <ElButton :disabled="busy || reading" @click="cancel">取消</ElButton>
-          <ElButton
-            v-if="step > (can(803) ? 0 : 1)"
-            :disabled="busy || reading"
-            @click="goStep(step - 1)"
+          <ElButton v-if="step > 0" :disabled="busy || reading" @click="goStep(step - 1)"
             >上一步</ElButton
           >
-          <small v-if="step === 3 && meds.length" class="plan-summary"
-            >{{ meds.length }} 种药品 ·
-            {{ meds.reduce((sum, m) => sum + m.slots.length, 0) }} 个用药时次</small
-          >
+          <small v-if="current === 'plan' && meds.length" class="plan-summary">{{
+            planSummary
+          }}</small>
         </div>
-        <div>
-          <ElButton
-            v-if="step >= 2"
-            :type="can(803) ? 'default' : 'primary'"
-            :loading="busy"
-            @click="submit(false)"
-            >仅保存档案</ElButton
+        <div class="xz-line">
+          <ElButton v-if="current === 'plan' && meds.length" :disabled="busy" @click="next(false)"
+            >暂不设置方案</ElButton
           >
           <ElButton
-            v-if="step < 2 || (step === 2 && can(803))"
-            :type="step === 0 && !hasPrescription ? 'default' : 'primary'"
+            v-if="current !== 'device'"
+            :type="current === 'prescription' && !hasPrescription ? 'default' : 'primary'"
             :disabled="reading || busy"
-            @click="next"
+            @click="next()"
             >{{ nextLabel }}</ElButton
           >
-          <ElButton v-if="step === 3" type="primary" :loading="busy" @click="submit(true)"
-            >完成建档并保存方案</ElButton
-          >
+          <template v-else>
+            <ElButton v-if="withPlan" :disabled="busy" @click="submit(false)">仅保存档案</ElButton>
+            <ElButton type="primary" :loading="busy" @click="submit(withPlan)">
+              {{ submitLabel }}
+            </ElButton>
+          </template>
         </div>
       </div>
     </template>
@@ -200,18 +208,21 @@
   const { state, ui, can, busy, save, device, showPatient } = useCare()
   const context = { ...ui.intake! }
   const selected = device(context.deviceId)
-  const steps = ['处方识别', '患者信息', '设备绑定', '用药方案']
-  const step = ref(can(803) ? 0 : 1),
+  const steps = [
+    { key: 'prescription', label: '处方识别' },
+    { key: 'patient', label: '患者信息' },
+    { key: 'plan', label: '用药方案' },
+    { key: 'device', label: '设备分配' }
+  ].filter((s) => can(803) || (s.key !== 'prescription' && s.key !== 'plan'))
+  const step = ref(0),
     content = ref<HTMLElement>(),
     expanded = ref<string[]>([])
-  const nextLabel = computed(
-    () =>
-      [
-        hasPrescription.value ? '下一步，确认患者信息' : '跳过，手动录入',
-        '下一步，设备绑定',
-        '下一步，用药方案'
-      ][step.value]
-  )
+  const current = computed(() => steps[step.value].key)
+  const nextLabel = computed(() => {
+    if (current.value === 'prescription')
+      return hasPrescription.value ? '下一步，确认患者信息' : '跳过，手动录入'
+    return '下一步，' + steps[step.value + 1]?.label
+  })
   function goStep(index: number) {
     step.value = index
     nextTick(() => content.value?.scrollTo({ top: 0 }))
@@ -258,10 +269,14 @@
   )
   const locked = selected ? [selected.id] : []
   const binding = ref({ devices: [...locked], primary: selected?.id || 0 })
-  const delivery = computed(() => {
-    const d = device(binding.value.primary)
-    if (!d) return '未绑定音箱，暂不发送提醒'
-    return '小智音箱 · ' + d.code + (d.online ? '，保存方案后下发' : '，离线待同步')
+  const withPlan = ref(false)
+  const submitLabel = computed(() => {
+    if (binding.value.primary) return '完成建档并分配设备'
+    return withPlan.value ? '完成建档并保存方案' : '仅保存档案'
+  })
+  const planSummary = computed(() => {
+    const count = meds.value.reduce((sum, m) => sum + m.slots.length, 0)
+    return `${meds.value.length} 种药品 · ${count} 个用药时次`
   })
   const similar = computed(() =>
     state.value.patients.filter((p) => form.phone && p.phone === form.phone)
@@ -271,8 +286,8 @@
     if (
       !matches(p) ||
       !(await confirmAction(
-        (step.value === 0 ? '该处方已登记在此患者名下。' : '') +
-          '本次录入内容不会保存，设备不会绑定。',
+        (current.value === 'prescription' ? '该处方已登记在此患者名下。' : '') +
+          '本次录入内容不会保存，设备不会分配。',
         '打开已有档案',
         '放弃录入并查看'
       ))
@@ -350,8 +365,8 @@
       return '请按时间顺序设置早餐、午餐、晚餐和睡眠时间'
     }
   }
-  function next() {
-    if (step.value === 0) {
+  function next(includePlan = true) {
+    if (current.value === 'prescription') {
       if (meds.value.length > 15) return ElMessage.warning('每份方案最多添加 15 种药品')
       if (receipt.value && !rx.value) return ElMessage.warning('请在「处方单」中填写处方编号')
       const conflict = rx.value && state.value.prescriptions.find((r) => r.number === rx.value)
@@ -361,32 +376,44 @@
         return ElMessage.warning('该处方已登记，请在「处方单」中核对处方编号')
       }
     }
-    if (step.value === 1) {
+    if (current.value === 'patient') {
       const warning = invalidPerson()
       if (warning) return ElMessage.warning(warning)
+    }
+    if (current.value === 'plan') {
+      if (includePlan && meds.value.length) {
+        const warning = invalidPlan()
+        if (warning) return ElMessage.warning(warning)
+      }
+      withPlan.value = includePlan && meds.value.length > 0
     }
     goStep(step.value + 1)
   }
   function invalidPlan() {
-    if (!meds.value.length) return '请添加药品或仅保存档案'
     if (meds.value.length > 15) return '每份方案最多添加 15 种药品'
+    const scheduled = new Set<string>()
     for (const m of meds.value) {
       if (!m.amount || !m.unit.trim() || m.slots.some((s) => !s.time || !s.guide))
         return '请补全 ' + m.name + ' 的用量、用法与提醒时间'
       if (!m.startDate || m.startDate < today) return '请检查药品的开始日期'
+      for (const slot of m.slots) {
+        const key = m.name + '@' + slot.time
+        if (scheduled.has(key)) return m.name + '的提醒时间不能重复'
+        scheduled.add(key)
+      }
     }
   }
-  async function submit(withPlan: boolean) {
+  async function submit(savePlan: boolean) {
     if (busy.value) return
-    if (withPlan) {
-      const warning = invalidPlan()
-      if (warning) return ElMessage.warning(warning)
-    } else if (
-      ((step.value === 3 && meds.value.length) || (meds.value.length && !receipt.value)) &&
+    if (
+      !savePlan &&
+      meds.value.length &&
       !(await confirmAction(
-        '已录入的处方和设备会保存，本次提醒方案及其调整不会保存。',
-        '暂不创建提醒方案',
-        '确认保存档案'
+        (binding.value.primary ? '所选音箱将分配给该患者。' : '') +
+          (rx.value ? '已录入的处方会保存。' : '') +
+          '本次用药方案不会保存。',
+        '暂不创建用药方案',
+        binding.value.primary ? '确认保存并分配' : '确认保存档案'
       ))
     )
       return
@@ -412,9 +439,9 @@
               items: meds.value.map(normalize)
             }
           : undefined,
-        plan: withPlan ? { ...plan.value, meds: meds.value.map(normalize) } : undefined
+        plan: savePlan ? { ...plan.value, meds: meds.value.map(normalize) } : undefined
       },
-      withPlan ? '已保存患者档案和提醒方案' : '患者档案已创建'
+      savePlan ? '已保存患者档案和提醒方案' : '患者档案已创建'
     )
     if (result?.savedId) {
       ui.intake = null
@@ -424,8 +451,11 @@
   async function cancel() {
     if (busy.value || reading.value) return
     if (
-      (hasPrescription.value || form.name || step.value > 1) &&
-      !(await confirmAction('本次录入内容尚未保存，设备不会绑定。', '退出录入', '放弃录入'))
+      (hasPrescription.value ||
+        form.name ||
+        current.value === 'plan' ||
+        current.value === 'device') &&
+      !(await confirmAction('本次录入内容尚未保存，设备不会分配。', '退出录入', '放弃录入'))
     )
       return
     ui.intake = null
@@ -530,6 +560,22 @@
   .intake-content.device-step {
     min-height: 0;
     padding-bottom: 24px;
+  }
+
+  .intake-review {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .intake-review dt {
+    color: var(--xz-soft);
+  }
+
+  .intake-review dd {
+    font-weight: 500;
+    color: var(--xz-ink);
   }
 
   .intake-foot {
