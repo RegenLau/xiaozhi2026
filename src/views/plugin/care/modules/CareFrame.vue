@@ -58,7 +58,7 @@
       <PatientEdit v-if="ui.editing" />
       <PatientIntake v-if="ui.intake" />
       <BindingDialog v-if="ui.bind" />
-      <DeviceDialogs v-if="ui.deviceDetail || ui.miniDevice || ui.memoryDevice || ui.testDevice" />
+      <DeviceDialogs v-if="ui.deviceDetail || ui.memoryDevice || ui.testDevice" />
     </template>
   </div>
 </template>

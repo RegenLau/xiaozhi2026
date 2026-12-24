@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="xz-split">
-      <div class="xz-label">{{ action }}小智音箱</div>
+      <div class="xz-label">分配小智音箱</div>
       <div v-if="!locked" class="xz-line">
         <ElButton link type="primary" :icon="Camera" @click="camera = true">扫码识别</ElButton>
         <ElButton v-if="canReadImage" link type="primary" @click="file?.click()"
@@ -15,8 +15,8 @@
     <ElSelect
       :disabled="locked"
       :model-value="model.primary || undefined"
-      :placeholder="`扫描设备码、输入设备编号或 MAC，或选择${patientId ? '未绑定' : '待分配'}的音箱`"
-      :no-data-text="`暂无可${action}的音箱`"
+      placeholder="扫描设备码、输入设备编号或 MAC，或选择待分配的音箱"
+      no-data-text="暂无可分配的音箱"
       filterable
       default-first-option
       clearable
@@ -33,13 +33,9 @@
     <p v-if="model.primary && !device(model.primary)?.online" class="xz-warn"
       >音箱离线，恢复连接后才能同步提醒。</p
     >
-    <p v-else-if="!model.primary" class="xz-hint">
-      {{
-        patientId
-          ? '未绑定音箱时可以保存档案，设备不会收到提醒。'
-          : '可暂不分配设备，之后在患者详情中分配。分配前音箱不会收到提醒。'
-      }}
-    </p>
+    <p v-else-if="!model.primary && !patientId" class="xz-hint"
+      >可暂不分配设备，之后在患者详情中分配。分配前音箱不会收到提醒。</p
+    >
     <p
       v-if="model.primary && device(model.primary)?.mini && !device(model.primary)?.patientId"
       class="xz-warn"
@@ -67,7 +63,6 @@
   import { Camera } from '@element-plus/icons-vue'
   import { availableForIntake, useCare } from '../model'
   const props = defineProps<{ patientId: number; lockedIds?: number[] }>()
-  const action = computed(() => (props.patientId ? '绑定' : '分配'))
   const model = defineModel<{ primary: number; devices: number[] }>({ required: true })
   const { state, device, person } = useCare()
   const canReadImage = 'BarcodeDetector' in window
@@ -123,7 +118,7 @@
         )
       )
       if (candidates.length === 1 && !locked.value) pick(candidates[0].id)
-      else error.value = `未识别到唯一可${action.value}的音箱，请检查设备码或输入编号`
+      else error.value = '未识别到唯一可分配的音箱，请检查设备码或输入编号'
     } catch {
       error.value = '设备码读取失败，请重试或输入设备编号'
     }

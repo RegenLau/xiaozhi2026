@@ -1,7 +1,7 @@
 <template>
   <ElDialog
     :model-value="true"
-    :title="original ? '确认解绑设备' : '绑定设备'"
+    :title="original ? '确认解绑设备' : '分配设备'"
     width="490px"
     :close-on-click-modal="false"
     :show-close="!busy"
@@ -28,8 +28,8 @@
             filterable
             default-first-option
             aria-label="选择患者"
-            placeholder="选择未绑定设备的患者"
-            no-data-text="暂无未绑定设备的患者"
+            placeholder="选择未分配设备的患者"
+            no-data-text="暂无未分配设备的患者"
             class="mt-3"
             @change="id = $event"
           >
@@ -54,7 +54,7 @@
         :disabled="!id || (!original && !form.primary)"
         :loading="busy"
         @click="submit"
-        >{{ original ? '确认解绑' : '保存绑定' }}</ElButton
+        >{{ original ? '确认解绑' : '确认分配' }}</ElButton
       >
     </template>
   </ElDialog>
@@ -69,7 +69,7 @@
   async function submit() {
     const saved = original
       ? await save('patient/unbind', { id: id.value }, '已解绑设备，音箱已回到待分配列表')
-      : await save('devices/bind', { patientId: id.value, ...form.value }, '已绑定设备')
+      : await save('devices/bind', { patientId: id.value, ...form.value }, '已分配设备')
     if (saved) {
       ui.bind = false
       ui.deviceDetail = false

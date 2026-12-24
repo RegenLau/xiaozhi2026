@@ -80,13 +80,6 @@ export const deviceOperation = (
   path: 'patient/unbind' | 'message/send' | 'memory/delete',
   payload: object
 ) => post<CareState>(path, payload, true)
-export const bindStatus = (deviceId: number, patientId: number, ticket: string) =>
-  post<{ scanned: boolean }>('device/get-device-bind-status', { deviceId, patientId, ticket })
-export const bindCode = (deviceId: number, patientId: number) =>
-  request.post<{ ticket: string; code: string }>({
-    url: '/app/care/devices/bind-code',
-    data: { deviceId, patientId }
-  })
 export const addPatient = (payload: object) => post<CareState>('patient/add', payload, true)
 export const deletePatient = (
   patientId: number,

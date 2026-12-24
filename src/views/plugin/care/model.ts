@@ -145,7 +145,6 @@ export function useCarePage() {
   }
   const ui = reactive({
     testDevice: 0,
-    miniDevice: 0,
     memoryDevice: 0,
     stockId: 0,
     medKey: '',

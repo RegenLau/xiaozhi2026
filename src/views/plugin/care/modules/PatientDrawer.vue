@@ -20,11 +20,15 @@
         ><dt>管理药师</dt><dd>{{ p.pharmacist }}</dd> <dt>过敏史</dt
         ><dd>{{ p.allergy || '未填写' }}</dd>
         <template v-if="can(805)"
-          ><dt>绑定设备</dt
+          ><dt>提醒设备</dt
           ><dd>{{
-            speaker ? speaker.code + ' · ' + (speaker.online ? '在线' : '离线') : '未绑定'
-          }}</dd></template
-        >
+            speaker ? speaker.code + ' · ' + (speaker.online ? '在线' : '离线') : '暂未分配设备'
+          }}</dd>
+          <template v-if="speaker">
+            <dt>小程序绑定</dt><dd><MiniBinding :bound="speaker.mini" /></dd> <dt>分配日期</dt
+            ><dd>{{ speaker.bound || '—' }}</dd>
+          </template>
+        </template>
       </dl>
       <template v-if="can(803)">
         <h3 class="xz-label">{{ state.date === state.today ? '今日' : state.date }}提醒</h3>
@@ -50,6 +54,7 @@
 </template>
 <script setup lang="ts">
   import { useCare, reminderStatus, reminderTone, maskPhone } from '../model'
+  import MiniBinding from './MiniBinding.vue'
   const { can, ui, person, profile, primary, state, hospitalName, tasksFor, go } = useCare()
   const route = useRoute()
   const p = computed(() => person(ui.patientId))

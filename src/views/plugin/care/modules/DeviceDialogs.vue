@@ -22,8 +22,12 @@
         ><dt>MAC 地址</dt><dd>{{ detail.mac }}</dd
         ><dt>绑定患者</dt
         ><dd>{{ person(detail.patientId)?.name || (detail.hospitalId ? '待分配' : '—') }}</dd>
-        <dt>小程序绑定</dt><dd>{{ detail.mini ? '已绑定' : '未绑定' }}</dd
-        ><dt>绑定日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
+        <dt>小程序绑定</dt>
+        <dd>
+          <MiniBinding v-if="detail.patientId" :bound="detail.mini" />
+          <template v-else>{{ detail.mini ? '已绑定' : '未绑定' }}</template>
+        </dd>
+        <dt>分配日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
         ><dd>{{ detail.battery == null ? '—' : detail.battery + '%' }}</dd
         ><dt>WiFi 状态</dt><dd>{{ detail.wifi }}</dd> <dt>固件版本</dt><dd>{{ detail.version }}</dd
         ><dt>最后活跃</dt><dd>{{ detail.heartbeat }}</dd>
@@ -100,34 +104,6 @@
       </div>
     </div>
   </ElDrawer>
-  <ElDialog
-    v-if="mini"
-    :model-value="true"
-    title="扫码绑定小程序用户"
-    width="440px"
-    align-center
-    append-to-body
-    :close-on-click-modal="false"
-    :show-close="!busy"
-    :close-on-press-escape="!busy"
-    @close="ui.miniDevice = 0"
-  >
-    <div class="xz-body text-center">
-      <b>{{ person(mini.patientId)?.name }} · {{ mini.code }}</b>
-      <MiniBinding
-        v-if="!mini.mini && !busy && !miniError"
-        :device-id="mini.id"
-        :patient-id="mini.patientId"
-        @scanned="bindMini"
-      />
-      <p v-else class="xz-hint">{{
-        miniError ? '未完成绑定，请刷新后重新出示绑定码' : '已收到扫码回执，正在绑定…'
-      }}</p>
-    </div>
-    <template #footer
-      ><ElButton :disabled="busy" @click="ui.miniDevice = 0">关闭</ElButton></template
-    >
-  </ElDialog>
 </template>
 <script setup lang="ts">
   import MiniBinding from './MiniBinding.vue'
@@ -139,15 +115,13 @@
   const testing = computed(() => device(ui.testDevice))
   const detail = computed(() => device(ui.deviceId))
   const mem = computed(() => device(ui.memoryDevice))
-  const mini = computed(() => device(ui.miniDevice))
   function createPatient(id: number) {
     ui.deviceDetail = false
     startIntake(id)
   }
   const memory = ref<Awaited<ReturnType<typeof readMemory>>>()
   const reading = ref(false),
-    memoryError = ref(false),
-    miniError = ref(false)
+    memoryError = ref(false)
   let version = 0
   const page = ref(1),
     pageSize = 10
@@ -177,12 +151,6 @@
     () => refreshMemory(1),
     { immediate: true }
   )
-  watch(
-    () => ui.miniDevice,
-    () => {
-      miniError.value = false
-    }
-  )
   async function forget(item: DeviceMemory) {
     const target = mem.value
     if (
@@ -200,19 +168,6 @@
       )
     )
       await refreshMemory(next)
-  }
-  async function bindMini(ticket: string) {
-    const d = mini.value
-    if (!d || d.mini) return
-    if (
-      await save(
-        'devices/manage',
-        { id: d.id, patientId: d.patientId, ticket, action: 'mini' },
-        '已绑定小程序用户'
-      )
-    )
-      ui.miniDevice = 0
-    else miniError.value = true
   }
 </script>
 

@@ -54,7 +54,7 @@
                 <ElButton v-if="speaker" type="primary" link @click="showDevice(speaker.id)"
                   >设备详情</ElButton
                 >
-                <ElButton v-else type="primary" link @click="binding(id)">绑定音箱</ElButton>
+                <ElButton v-else type="primary" link @click="binding(id)">分配设备</ElButton>
               </div>
               <dl v-if="speaker" class="xz-facts device-facts">
                 <dt>小智音箱</dt>
@@ -64,21 +64,11 @@
                     speaker.online ? '在线' : '离线'
                   }}</span>
                 </dd>
-                <dt>小程序绑定</dt>
-                <dd class="xz-line">
-                  {{ speaker.mini ? '已绑定' : '未绑定' }}
-                  <ElButton
-                    v-if="!speaker.mini"
-                    link
-                    type="primary"
-                    @click="ui.miniDevice = speaker.id"
-                    >出示绑定码</ElButton
-                  >
-                </dd>
-                <dt>绑定日期</dt><dd>{{ speaker.bound || '—' }}</dd> <dt>最后活跃</dt
+                <dt>小程序绑定</dt><dd><MiniBinding :bound="speaker.mini" /></dd> <dt>分配日期</dt
+                ><dd>{{ speaker.bound || '—' }}</dd> <dt>最后活跃</dt
                 ><dd>{{ speaker.heartbeat || '—' }}</dd>
               </dl>
-              <p v-else class="xz-muted mt-4">暂未绑定音箱</p>
+              <p v-else class="xz-muted mt-4">暂未分配设备</p>
             </div>
           </div>
         </ElTabPane>
@@ -128,6 +118,7 @@
   import { Star, StarFilled, WarningFilled } from '@element-plus/icons-vue'
   import { displayLabel } from '../services'
   import { useCare } from '../model'
+  import MiniBinding from './MiniBinding.vue'
   import PatientOverview from './PatientOverview.vue'
   import PatientRoutine from './PatientRoutine.vue'
   import PatientRecords from './PatientRecords.vue'
@@ -144,7 +135,6 @@
     binding,
     showDevice,
     patientPlan,
-    ui,
     schedules
   } = useCare()
   const p = computed(() => person(props.id))
@@ -235,12 +225,6 @@
     display: flex;
     align-items: center;
     min-height: 36px;
-  }
-
-  .device-facts .el-button.is-link {
-    height: auto;
-    min-height: 0;
-    padding-block: 0;
   }
 
   .device-facts.xz-facts {
