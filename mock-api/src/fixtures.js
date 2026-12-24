@@ -1,6 +1,6 @@
 import { formatDateTime, placeholderImage } from './helpers.js'
 
-import { careMenus, createCareState } from './care-data.js'
+import { careMenus, createCareState, demoHospitalNames } from './care-data.js'
 
 const createdAt = '2026-01-01 00:00:00'
 
@@ -318,11 +318,11 @@ function generatorColumns(tableId) {
 export function createInitialState() {
   const menus = createMenuRecords()
   const depts = [
-    [1, '江宁路社区卫生服务中心', 'H001', '周主任'],
-    [2, '滨江医院', 'H002', '陈主任']
-  ].map(([id, name, code, contact]) => ({
+    [1, 'H001', '周主任'],
+    [2, 'H002', '陈主任']
+  ].map(([id, code, contact]) => ({
     id,
-    name,
+    name: demoHospitalNames[id],
     code,
     contact,
     phone: '',
@@ -378,7 +378,7 @@ export function createInitialState() {
     {
       id: 2,
       username: 'lina',
-      realname: '江宁路管理员',
+      realname: demoHospitalNames[1] + '管理员',
       phone: '13800000001',
       email: 'lina@example.com',
       dept_id: 1,
@@ -391,7 +391,7 @@ export function createInitialState() {
     {
       id: 3,
       username: 'chenyu',
-      realname: '滨江管理员',
+      realname: demoHospitalNames[2] + '管理员',
       phone: '13800000002',
       email: 'chenyu@example.com',
       dept_id: 2,

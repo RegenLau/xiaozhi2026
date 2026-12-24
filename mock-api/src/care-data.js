@@ -1,5 +1,10 @@
 import { formatDateTime } from './helpers.js'
 
+export const demoHospitalNames = {
+  1: '北京清华长庚医院',
+  2: '宣武医院'
+}
+
 export const careMenus = [
   [802, 0, '患者管理', 'CarePatients', 'patients', 'ri:contacts-book-line'],
   [803, 0, '提醒方案', 'CarePlans', 'plans', 'ri:calendar-schedule-line'],
@@ -303,7 +308,7 @@ export function initialPrescriptions(patient, plan) {
 function prescriptionSheet(patient, plan, rx, issued) {
   const { name, gender, age, phone, diagnosis } = patient
   const details = {
-    facility: '江宁路社区卫生服务中心',
+    facility: demoHospitalNames[1],
     department: '全科门诊',
     prescriber: '李文华',
     issued,
@@ -368,7 +373,7 @@ export function intakeExample(c, patient) {
   return {
     patient: { name, age, phone, gender, rx },
     details: {
-      facility: '江宁路社区卫生服务中心',
+      facility: demoHospitalNames[1],
       department: '全科门诊',
       prescriber: '李文华',
       issued: c.today,
