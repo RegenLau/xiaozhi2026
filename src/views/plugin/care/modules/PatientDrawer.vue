@@ -14,7 +14,9 @@
         ><span class="xz-tag orange" v-if="p.focus">重点关注</span></div
       >
       <dl class="xz-facts">
-        <dt>手机号</dt><dd>{{ maskPhone(p.phone) }}</dd
+        <template v-if="state.platform"
+          ><dt>所属医院</dt><dd>{{ hospitalName(p.hospitalId) }}</dd></template
+        ><dt>手机号</dt><dd>{{ maskPhone(p.phone) }}</dd
         ><dt>处方编号</dt><dd>{{ p.rx || '—' }}</dd> <dt>管理药师</dt><dd>{{ p.pharmacist }}</dd
         ><dt>诊断</dt><dd>{{ p.diagnosis || '—' }}</dd> <dt>过敏史</dt
         ><dd>{{ p.allergy || '未填写' }}</dd>
@@ -49,7 +51,7 @@
 </template>
 <script setup lang="ts">
   import { useCare, reminderStatus, reminderTone, maskPhone } from '../model'
-  const { can, ui, person, profile, primary, state, tasksFor, go } = useCare()
+  const { can, ui, person, profile, primary, state, hospitalName, tasksFor, go } = useCare()
   const route = useRoute()
   const p = computed(() => person(ui.patientId))
   const speaker = computed(() => primary(ui.patientId))

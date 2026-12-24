@@ -39,11 +39,17 @@
           >
           <ElFormItem label="管理药师"
             ><ElSelect v-model="form.pharmacist" :disabled="state.scope === '本人管理'"
-              ><ElOption v-for="s in state.staff" :key="s" :value="s" /></ElSelect
+              ><ElOption
+                v-for="s in state.staffByHospital[original.hospitalId]"
+                :key="s"
+                :value="s" /></ElSelect
           ></ElFormItem>
           <ElFormItem label="首次接诊药师"
             ><ElSelect v-model="form.firstPharmacist"
-              ><ElOption v-for="s in state.staff" :key="s" :value="s" /></ElSelect
+              ><ElOption
+                v-for="s in state.staffByHospital[original.hospitalId]"
+                :key="s"
+                :value="s" /></ElSelect
           ></ElFormItem>
           <ElFormItem label="关注状态"
             ><ElCheckbox v-model="form.focus">设为重点关注</ElCheckbox></ElFormItem

@@ -19,6 +19,7 @@
                 <ElIcon><StarFilled v-if="p.focus" /><Star v-else /></ElIcon>
               </button>
               <span>{{ p.gender }} · {{ p.age }} 岁</span>
+              <span v-if="state.platform">{{ hospitalName(p.hospitalId) }}</span>
               <span v-if="p.allergy" class="allergy">
                 <ElIcon><WarningFilled /></ElIcon>过敏史 {{ p.allergy }}
               </span>
@@ -147,6 +148,7 @@
   const props = defineProps<{ id: number }>()
   const {
     state,
+    hospitalName,
     person,
     primary,
     busy,
@@ -191,83 +193,98 @@
   .profile-top {
     padding-bottom: 10px;
   }
+
   .profile-head,
   .identity,
   .patient-name,
   .profile-actions {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
     gap: 12px;
+    align-items: center;
   }
+
   .identity {
     flex: 1 1 355px;
     flex-wrap: nowrap;
     min-width: 0;
   }
+
   .patient-name {
     gap: 14px;
     color: var(--xz-soft);
   }
+
   .favorite {
     display: inline-flex;
     align-items: center;
-    color: var(--xz-soft);
+    padding: 3px;
     margin-left: -10px;
     font-size: 19px;
-    padding: 3px;
+    color: var(--xz-soft);
   }
+
   .marked {
-    color: #efa02d;
     font-size: 22px;
+    color: #efa02d;
   }
+
   .allergy {
-    font-size: 13px;
     display: inline-flex;
-    min-width: 0;
-    align-items: center;
     gap: 5px;
-    color: var(--xz-orange);
+    align-items: center;
+    min-width: 0;
+    font-size: 13px;
     font-weight: 500;
+    color: var(--xz-orange);
   }
+
   .profile-actions {
     gap: 10px;
   }
+
   .profile-actions :deep(.el-button + .el-button) {
     margin-left: 0;
   }
+
   .profile-cols h2 {
     display: flex;
     align-items: center;
     min-height: 36px;
   }
+
   .device-facts .el-button.is-link {
     height: auto;
     min-height: 0;
     padding-block: 0;
   }
+
   .device-facts.xz-facts {
     grid-template-columns: 88px minmax(0, 1fr);
   }
+
   .xz-facts dd.xz-line {
     flex-wrap: wrap;
   }
-  @media (max-width: 1160px) {
+
+  @media (width <= 1160px) {
     .patient-facts.xz-facts {
       grid-template-columns: 76px minmax(0, 1fr);
     }
   }
+
   .medical-history.xz-facts {
     grid-template-columns: 104px minmax(0, 1fr);
   }
+
   .contact {
     display: grid;
-    align-items: center;
-    gap: 20px;
-    overflow-wrap: anywhere;
     grid-template-columns: minmax(110px, 190px) 98px 132px auto;
-    justify-items: start;
+    gap: 20px;
+    place-items: center start;
+    overflow-wrap: anywhere;
   }
+
   .patient-name,
   .profile-content dd {
     overflow-wrap: anywhere;

@@ -30,6 +30,7 @@ function post<T>(path: string, payload: object = {}, snapshot = false) {
 }
 
 type Speaker = {
+  hospitalId: number
   id: number
   alias: string
   deviceNo: string
@@ -47,6 +48,7 @@ type Speaker = {
 function toDevice(row: Speaker): Device {
   return {
     id: row.id,
+    hospitalId: row.hospitalId,
     code: row.deviceNo || row.macAddress,
     mac: row.macAddress,
     alias: row.alias,
@@ -86,8 +88,12 @@ export const bindCode = (deviceId: number, patientId: number) =>
     data: { deviceId, patientId }
   })
 export const addPatient = (payload: object) => post<CareState>('patient/add', payload, true)
-export const deletePatient = (patientId: number, revision: number, viewDate: string) =>
-  post<CareState>('patient/delete', { patientId, revision, viewDate }, true)
+export const deletePatient = (
+  patientId: number,
+  revision: number,
+  viewDate: string,
+  viewHospitalId?: number
+) => post<CareState>('patient/delete', { patientId, revision, viewDate, viewHospitalId }, true)
 export const patientList = (params: Filters) =>
   post<{
     data: Person[]
@@ -97,24 +103,34 @@ export const patientList = (params: Filters) =>
     lastPage: number
   }>('patient/list', params)
 
-export async function readCare(date?: string, profile?: number) {
+export async function readCare(date?: string, profile?: number, viewHospitalId?: number) {
   const data = await request.get<CareState>({
     url: '/app/care/overview',
-    params: { date, split: 1 }
+    params: { date, split: 1, viewHospitalId }
   })
   const has = (id: number) => !data.access || data.access.includes(id)
   const { revision } = data
   const [people, devices, plans, tasks, conversations, stats, detail] = await Promise.all([
-    has(802) ? patientList({ revision, limit: data.patientCount }) : undefined,
-    has(805) ? post<Speaker[]>('device/list') : [],
-    has(803) ? post<CareState['plans']>('patient/medicine-records', { revision }) : [],
+    has(802) ? patientList({ revision, viewHospitalId, limit: data.patientCount }) : undefined,
+    has(805) ? post<Speaker[]>('device/list', { revision, viewHospitalId }) : [],
     has(803)
-      ? post<CareState['tasks']>('patient/today-medicine-reminders', { date: data.date, revision })
+      ? post<CareState['plans']>('patient/medicine-records', { revision, viewHospitalId })
       : [],
-    has(809) ? post<CareState['conversations']>('converstation/list', { revision }) : [],
-    has(805) ? post<CareState['deviceStats']>('device/overview', { revision }) : undefined,
+    has(803)
+      ? post<CareState['tasks']>('patient/today-medicine-reminders', {
+          date: data.date,
+          revision,
+          viewHospitalId
+        })
+      : [],
+    has(809)
+      ? post<CareState['conversations']>('converstation/list', { revision, viewHospitalId })
+      : [],
+    has(805)
+      ? post<CareState['deviceStats']>('device/overview', { revision, viewHospitalId })
+      : undefined,
     has(802) && profile
-      ? post<Person | null>('patient/info', { patientId: profile, revision })
+      ? post<Person | null>('patient/info', { patientId: profile, revision, viewHospitalId })
       : undefined
   ])
   const patients = people?.data || data.patients

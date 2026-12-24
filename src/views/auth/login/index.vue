@@ -176,7 +176,7 @@
       loading.value = true
 
       // 登录请求
-      const { access_token, refresh_token } = await fetchLogin({
+      const { access_token, refresh_token, home } = await fetchLogin({
         username: formData.username,
         password: formData.password,
         code: formData.code,
@@ -196,7 +196,7 @@
 
       // 登录成功处理
       showLoginSuccessNotice()
-      router.push('/')
+      router.push(home || '/')
     } catch (error) {
       // 处理 HttpError
       if (error instanceof HttpError) {

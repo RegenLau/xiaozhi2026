@@ -30,10 +30,17 @@ export function followPeriod(c, t) {
 export function note(c, patientId, actor, text, at = formatDateTime()) {
   c.timeline.unshift({ patientId, actor, text, at })
 }
+export function prescriptionInHospital(c, number, hospitalId) {
+  return c.prescriptions.find(
+    (r) =>
+      r.number === number &&
+      c.patients.some((p) => p.id === r.patientId && p.hospitalId === hospitalId)
+  )
+}
 export function recordRx(c, p, number, source, actor, extra = {}) {
   if (!number) return
   check(validText(number, 60), '请检查处方编号')
-  const prior = c.prescriptions.find((r) => r.number === number)
+  const prior = prescriptionInHospital(c, number, p.hospitalId)
   check(!prior || prior.patientId === p.id, '其他档案已登记该处方，请检查患者和处方编号')
   if (!prior) {
     c.prescriptions.unshift({
@@ -51,7 +58,7 @@ export function initFlow(c) {
   c.timeline = []
   c.prescriptions = []
   for (const p of c.patients) {
-    p.dept = p.pharmacist === '林药师' ? 2 : 1
+    p.hospitalId = 1
     p.updated = p.created + ' 09:00'
     note(c, p.id, p.firstPharmacist, '建立档案 · ' + p.source, p.updated)
     if (p.rx) {
@@ -60,6 +67,7 @@ export function initFlow(c) {
     }
   }
   for (const d of c.devices) {
+    d.hospitalId = 1
     d.sn = d.code
     d.mac = '02:00:00:00:00:' + d.id.toString(16).padStart(2, '0').toUpperCase()
     d.periods = d.patientId ? [{ patientId: d.patientId, start: d.bound + ' 08:00', end: '' }] : []

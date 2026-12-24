@@ -49,7 +49,11 @@
         </ElFormItem>
       </ElForm>
       <small v-if="!editing" role="status">{{
-        reading ? '正在识别二维码…' : '添加后，设备将进入「待分配」列表。'
+        busy
+          ? '正在校验领取凭证…'
+          : reading
+            ? '正在识别二维码…'
+            : '设备将归属「' + hospitalName(state.hospitalId) + '」。本地模拟设备领取回执。'
       }}</small>
     </div>
     <template #footer>
@@ -76,7 +80,7 @@
   import PrescriptionCamera from '../modules/PrescriptionCamera.vue'
 
   const emit = defineEmits<{ added: [] }>()
-  const { state, ui, device, busy, save } = useCare()
+  const { state, ui, device, busy, save, hospitalName } = useCare()
   const editing = !!ui.deviceId
   const current = device(ui.deviceId)
   const address = ref<InputInstance>()
@@ -97,7 +101,7 @@
   const macError = computed(() => {
     if (editing) return ''
     if (scanError.value) return scanError.value
-    if (duplicate.value) return '该 MAC 地址已登记，请勿重复添加'
+    if (duplicate.value) return '该设备已添加，请勿重复添加'
     if (touched.value && raw.value && !mac.value) return '请检查 MAC 地址，例如 30:ED:A0:B1:A1:B2'
     return ''
   })

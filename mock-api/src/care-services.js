@@ -155,6 +155,17 @@ export function patientConversations(c) {
   return c.conversations.filter((r) => {
     if (!c.patients.some((p) => p.id === r.patientId && !p.deleted)) return false
     if (!r.deviceId) return r.source === '患者端'
+    if (
+      c.bindingHistory?.some(
+        (period) =>
+          period.deviceId === r.deviceId &&
+          period.code === r.deviceCode &&
+          period.patientId === r.patientId &&
+          period.start <= r.at &&
+          r.at < period.end
+      )
+    )
+      return true
     const d = getDevice(c, r.deviceId)
     return (
       d?.code === r.deviceCode &&

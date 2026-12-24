@@ -61,13 +61,18 @@
   import { useCare } from '../model'
   const props = defineProps<{ patientId: number; lockedIds?: number[] }>()
   const model = defineModel<{ primary: number; devices: number[] }>({ required: true })
-  const { state, device } = useCare()
+  const { state, device, person } = useCare()
   const canReadImage = 'BarcodeDetector' in window
   const locked = computed(
     () => !!model.value.primary && props.lockedIds?.includes(model.value.primary)
   )
   const options = computed(() =>
-    state.value.devices.filter((d) => !d.patientId || d.patientId === props.patientId)
+    state.value.devices.filter(
+      (d) =>
+        d.hospitalId &&
+        d.hospitalId === (person(props.patientId)?.hospitalId || state.value.hospitalId) &&
+        (!d.patientId || d.patientId === props.patientId)
+    )
   )
   const file = ref<HTMLInputElement>(),
     camera = ref(false),

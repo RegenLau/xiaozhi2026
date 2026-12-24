@@ -104,6 +104,16 @@ export function useCarePage() {
   )
   const resume = computed(() => trail.get(String(route.query.resume || '')))
   const restored = resume.value
+  const hospitalFilter = ref(Number(route.query.hospitalId) || undefined)
+  const hospitalName = (id: number) =>
+    state.value.hospitals.find((h) => h.id === id)?.name || '未归属'
+  const chooseFor = ref<'' | '患者' | '设备'>('')
+  async function selectHospital(id?: number) {
+    hospitalFilter.value = id || undefined
+    grid.page = 1
+    await router.replace({ query: { ...route.query, hospitalId: hospitalFilter.value } })
+    await refresh()
+  }
   const grid = reactive({
     filters: restored?.filters || ({} as Record<string, unknown>),
     keyword: restored?.keyword || '',
@@ -172,7 +182,11 @@ export function useCarePage() {
     const token = ++counter
     loading.value = true
     try {
-      const data = await overview(day ?? date.value, Number(route.query.profile) || undefined)
+      const data = await overview(
+        day ?? date.value,
+        Number(route.query.profile) || undefined,
+        hospitalFilter.value
+      )
       if (token !== counter) return
       date.value = data.date
       snapshot.value = data
@@ -187,7 +201,13 @@ export function useCarePage() {
     if (busy.value || loading.value) return
     busy.value = true
     try {
-      const result = await change(path, body, state.value.revision, state.value.date)
+      const result = await change(
+        path,
+        body,
+        state.value.revision,
+        state.value.date,
+        hospitalFilter.value
+      )
       date.value = result.date
       snapshot.value = result
       ElMessage.success(message)
@@ -217,7 +237,7 @@ export function useCarePage() {
     async function checkStatus() {
       const current = snapshot.value
       try {
-        const result = await overview(current?.date)
+        const result = await overview(current?.date, undefined, hospitalFilter.value)
         if (stopped || current !== snapshot.value || current?.revision !== result.revision) return
         snapshot.value = result
       } catch {
@@ -250,7 +270,19 @@ export function useCarePage() {
     if (route.path === '/patients' && !route.query.profile) return profile(id)
     Object.assign(ui, { patientId: id, drawerTab: tab, drawer: true })
   }
-  function startIntake(deviceId = 0) {
+  async function startIntake(deviceId = 0) {
+    if (state.value.platform && !state.value.hospitalId) {
+      if (!deviceId) {
+        chooseFor.value = '患者'
+        return
+      }
+      await selectHospital(device(deviceId)?.hospitalId)
+      if (error.value || !device(deviceId)) return
+    }
+    if (!state.value.staff.length) {
+      ElMessage.warning('请先为本院开通药师或医院管理员账号')
+      return
+    }
     ui.intake = { deviceId }
   }
   function editPatient(id: number, section: typeof ui.editSection = '基本档案') {
@@ -263,6 +295,10 @@ export function useCarePage() {
     Object.assign(ui, { deviceId: id, deviceDetail: true })
   }
   function editDevice(id = 0) {
+    if (!id && state.value.platform && !state.value.hospitalId) {
+      chooseFor.value = '设备'
+      return
+    }
     Object.assign(ui, { deviceId: id, deviceForm: true })
   }
   function showTask(t: Task, taskType = 'detail') {
@@ -302,7 +338,10 @@ export function useCarePage() {
       size: grid.size,
       scroll: scrollContainer()?.scrollTop || 0
     })
-    return router.push({ path: '/' + path, query: { ...query, fromKey: key } })
+    return router.push({
+      path: '/' + path,
+      query: { ...query, hospitalId: hospitalFilter.value, fromKey: key }
+    })
   }
   async function focus(p: Person) {
     await save(
@@ -380,6 +419,10 @@ export function useCarePage() {
     await save('patients/manage', { action: 'remove', id: p.id }, '档案已删除')
   }
   const api = {
+    selectHospital,
+    hospitalName,
+    chooseFor,
+    hospitalFilter,
     removePatient,
     back,
     backTitle,
@@ -422,11 +465,16 @@ export function useCarePage() {
   provide(key, api)
   const pagePath = route.path
   watch(
-    () => [route.path, route.query.profile, route.query.date] as const,
-    ([path, profile, day], [prev, prior, previousDay]) => {
-      if (path !== pagePath || prev !== pagePath || (prior === profile && day === previousDay))
-        return
-      if (path === '/plans' || path === '/patients') void refresh(String(day || ''))
+    () => [route.path, route.query.profile, route.query.date, route.query.hospitalId] as const,
+    ([path, profile, day, hospital], [prev, prior, previousDay]) => {
+      if (path !== pagePath || prev !== pagePath) return
+      const nextHospital = Number(hospital) || undefined
+      const switched = nextHospital !== hospitalFilter.value
+      const detailChanged =
+        (path === '/plans' || path === '/patients') && (prior !== profile || day !== previousDay)
+      if (!switched && !detailChanged) return
+      hospitalFilter.value = nextHospital
+      void refresh(String(day || ''))
     }
   )
   onMounted(() => refresh())
@@ -494,4 +542,5 @@ export const reminderTone = (t: Task) =>
       : t.status === '未服用'
         ? 'red'
         : 'orange'
-export const deviceCategory = (d: Device) => (!d.patientId ? '待分配' : d.online ? '在线' : '离线')
+export const deviceCategory = (d: Device) =>
+  !d.hospitalId ? '未归属' : !d.patientId ? '待分配' : d.online ? '在线' : '离线'

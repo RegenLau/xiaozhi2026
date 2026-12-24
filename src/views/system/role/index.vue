@@ -96,9 +96,13 @@
     />
 
     <ElDialog v-model="scopeOpen" title="患者数据范围" width="460px">
-      <p class="mb-3">{{ target?.name }} · 切换至对应视角后生效</p>
+      <p class="mb-3">{{ target?.name }} · 仅限账号所属医院</p>
       <ElRadioGroup v-model="scope"
-        ><ElRadio v-for="v in ['本人管理', '所属机构', '全部患者']" :label="v" :value="v" :key="v"
+        ><ElRadio
+          v-for="v in ['本人管理', '所属机构']"
+          :label="v === '所属机构' ? '本院全部患者' : v"
+          :value="v"
+          :key="v"
       /></ElRadioGroup>
       <template #footer
         ><ElButton @click="scopeOpen = false">取消</ElButton
@@ -131,7 +135,7 @@
     target = ref<CareRole>()
   function showScope(row: CareRole) {
     target.value = row
-    scope.value = row.care_scope || '全部患者'
+    scope.value = row.care_scope === '本人管理' ? '本人管理' : '所属机构'
     scopeOpen.value = true
   }
   async function applyScope() {

@@ -41,6 +41,9 @@
             </div>
           </template>
         </ElTableColumn>
+        <ElTableColumn v-if="state.platform" label="所属医院" min-width="178" show-overflow-tooltip>
+          <template #default="{ row }">{{ hospitalName(row.hospitalId) }}</template></ElTableColumn
+        >
         <ElTableColumn label="性别" prop="gender" :min-width="columnWidth(70, 59, 52)" />
         <ElTableColumn label="年龄" :min-width="columnWidth(84, 71, 64)">
           <template #default="{ row }">{{ row.age }}岁</template>
@@ -78,7 +81,12 @@
             ><b>{{ currentRatio(row) }}</b></template
           >
         </ElTableColumn>
-        <ElTableColumn prop="pharmacist" label="管理药师" :min-width="columnWidth(94, 80, 74)" />
+        <ElTableColumn
+          prop="pharmacist"
+          label="管理药师"
+          show-overflow-tooltip
+          :min-width="state.platform ? 94 : columnWidth(94, 80, 74)"
+        />
         <ElTableColumn label="操作" fixed="right" :width="columnWidth(202, 182, 176)">
           <template #default="{ row }">
             <div class="row-actions">
@@ -110,12 +118,26 @@
   import PersonLabel from '../modules/PersonLabel.vue'
   import PatientProfile from '../modules/PatientProfile.vue'
   defineOptions({ name: 'CarePatients' })
+  const wide = useMediaQuery('(min-width: 1600px)')
   const compact = useMediaQuery('(max-width: 1439px)')
   const narrow = useMediaQuery('(max-width: 1279px)')
   const columnWidth = (regular: number, medium: number, small: number) =>
-    narrow.value ? small : compact.value ? medium : regular
-  const { state, grid, startIntake, patientPlan, restored, can, profile, removePatient } =
-    useCarePage()
+    narrow.value || (state.value?.platform && !wide.value)
+      ? small
+      : compact.value
+        ? medium
+        : regular
+  const {
+    state,
+    grid,
+    hospitalName,
+    startIntake,
+    patientPlan,
+    restored,
+    can,
+    profile,
+    removePatient
+  } = useCarePage()
   const route = useRoute()
   const id = computed(() => Number(route.query.profile) || 0)
   const filters = reactive({
@@ -203,12 +225,14 @@
 <style scoped>
   .row-actions {
     display: flex;
-    align-items: center;
     gap: 9px;
+    align-items: center;
   }
+
   .row-actions :deep(.el-button + .el-button) {
     margin-left: 0 !important;
   }
+
   .patient-list :deep(.xz-person small) {
     display: block !important;
     max-width: 132px;
@@ -216,50 +240,63 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
   .patient-identity {
     display: flex;
-    align-items: center;
-    gap: 8px;
     flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
-  @media (max-width: 1439px) {
+
+  @media (width <= 1439px) {
     .patient-list :deep(.xz-list-search input::placeholder) {
       font-size: 13px;
     }
+
     .patient-list :deep(.xz-grid .el-table .cell) {
       padding-inline: 6px;
     }
+
     .patient-list :deep(.xz-person) {
       gap: 6px;
     }
+
     .patient-list :deep(.xz-avatar) {
       width: 30px;
       height: 30px;
     }
+
     .patient-identity {
       gap: 5px;
     }
+
     .patient-identity :deep(.el-button) {
       padding-inline: 0;
     }
+
     .patient-list :deep(.xz-grid .el-table .el-button + .el-button) {
       margin-left: 5px;
     }
   }
-  @media (max-width: 1279px) {
+
+  @media (width <= 1279px) {
     .patient-list :deep(.xz-grid.xz-box) {
       padding-inline: 14px;
     }
+
     .patient-list :deep(.xz-grid .el-table .cell) {
       padding-inline: 5px;
     }
+
     .patient-list :deep(.xz-grid .el-table .el-button.is-link) {
       padding-inline: 1px;
     }
+
     .patient-list :deep(.xz-avatar) {
       width: 26px;
       height: 26px;
     }
+
     .patient-identity {
       gap: 3px;
     }

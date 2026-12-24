@@ -48,6 +48,12 @@
           <ArtIconButton icon="ri:function-line" class="ml-3" />
         </ArtFastEnter> -->
 
+        <span
+          v-if="userStore.info.department?.name"
+          class="mx-3 truncate font-medium"
+          :title="userStore.info.department.name"
+          >{{ userStore.info.department.name }}</span
+        >
         <!-- 面包屑 -->
         <ArtBreadcrumb
           v-if="(shouldShowBreadcrumb && isLeftMenu) || (shouldShowBreadcrumb && isDualMenu)"

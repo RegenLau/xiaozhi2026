@@ -93,6 +93,7 @@ declare namespace Api {
 
     /** 登录响应 */
     interface LoginResponse {
+      home?: string
       token_type: string
       expires_in: number
       access_token: string
@@ -101,6 +102,7 @@ declare namespace Api {
 
     /** 用户信息 */
     interface UserInfo {
+      platform?: boolean
       buttons: string[]
       roles: string[]
       id: number

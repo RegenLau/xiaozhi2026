@@ -30,8 +30,9 @@
       >
         <template #left
           ><div class="xz-line"
-            ><slot name="actions" /><span class="xz-muted"
-              >共 {{ contentTotal ?? pagination.total }} {{ unit }}</span
+            ><HospitalFilter v-if="section === 'patients' || section === 'devices'" /><slot
+              name="actions"
+            /><span class="xz-muted">共 {{ contentTotal ?? pagination.total }} {{ unit }}</span
             ><slot name="extra" />
             <ElButton
               v-if="
@@ -43,7 +44,7 @@
               "
               type="primary"
               link
-              @click="reset"
+              @click="reset()"
               >清除筛选</ElButton
             ></div
           ></template
@@ -95,6 +96,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import HospitalFilter from './HospitalFilter.vue'
   import ListSearch from './ListSearch.vue'
   import ListTabs from './ListTabs.vue'
   import { useTable } from '@/hooks/core/useTable'
@@ -114,7 +116,7 @@
     unit: string
   }>()
   const emit = defineEmits<{ reset: []; keyword: [value: string] }>()
-  const { state, refresh, grid, restored, pendingSync } = useCare()
+  const { state, refresh, grid, restored, pendingSync, selectHospital } = useCare()
   // 自定义内容使用页面已有的完整数据，无需再取分页列表。
   const paginated = computed(() => props.contentTotal === undefined)
   const form = reactive({ keyword: grid.keyword })
@@ -147,6 +149,7 @@
     const r = await list(props.section, {
       ...params,
       ...props.filters,
+      viewHospitalId: state.value.platform ? state.value.hospitalId || undefined : undefined,
       keyword: applied.value,
       date: listDate.value
     })
@@ -181,7 +184,8 @@
     emit('keyword', applied.value)
     if (paginated.value) getData()
   }
-  function reset() {
+  function reset(keepHospital = false) {
+    if (!keepHospital && state.value.platform && state.value.hospitalId) void selectHospital()
     const old = JSON.stringify(props.filters)
     form.keyword = ''
     applied.value = ''
@@ -197,7 +201,7 @@
   }
   defineExpose({ reset })
   watch(
-    () => [...Object.values(props.filters), listDate.value],
+    () => [...Object.values(props.filters), listDate.value, state.value.hospitalId],
     () => {
       if (paginated.value) getData()
     }

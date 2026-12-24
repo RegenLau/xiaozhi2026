@@ -1,10 +1,13 @@
 <template>
   <div class="art-full-height">
     <div class="box-border flex gap-4 h-full max-md:block max-md:gap-0 max-md:h-auto">
-      <div class="flex-shrink-0 w-64 h-full max-md:w-full max-md:h-auto max-md:mb-5">
+      <div
+        v-if="userStore.info.platform"
+        class="flex-shrink-0 w-64 h-full max-md:w-full max-md:h-auto max-md:mb-5"
+      >
         <ElCard class="tree-card art-card-xs flex flex-col h-full mt-0" shadow="never">
           <template #header>
-            <b>部门列表</b>
+            <b>医院列表</b>
           </template>
           <ElScrollbar>
             <ElTree
@@ -49,7 +52,7 @@
                   <template #icon>
                     <ArtSvgIcon icon="ri:add-fill" />
                   </template>
-                  {{ careSettings ? '新增管理员' : '新增' }}
+                  {{ careSettings ? '新增账号' : '新增' }}
                 </ElButton>
                 <span v-if="careSettings" class="text-sm text-g-600"
                   >共 {{ pagination.total }} 位</span
@@ -133,6 +136,7 @@
       v-model="dialogVisible"
       :dialog-type="dialogType"
       :data="dialogData"
+      :hospital-id="searchForm.dept_id"
       @success="refreshData"
     />
     <!-- 工作台弹窗 -->
@@ -159,6 +163,7 @@
 
   const userStore = useUserStore()
 
+  const route = useRoute()
   const departmentTree = useTemplateRef('departmentTree')
   const treeData = ref([])
 
@@ -215,7 +220,7 @@
         { prop: 'realname', label: '姓名', minWidth: 105 },
         { prop: 'roleNames', label: '角色', minWidth: 115 },
         { prop: 'phone', label: '手机号', width: 120 },
-        { prop: 'depts.name', label: '部门', minWidth: 150 },
+        { prop: 'depts.name', label: '所属医院', minWidth: 150 },
         { prop: 'status', label: '状态', width: 80, saiType: 'dict', saiDict: 'data_status' },
         { prop: 'dashboard', label: '首页', width: 100, saiType: 'dict', saiDict: 'dashboard' },
         { prop: 'create_time', label: '创建时间', width: 170, sortable: true },
@@ -251,7 +256,7 @@
   }
 
   /**
-   * 切换部门
+   * 切换医院
    * @param data
    */
   const handleNodeClick = (data: any) => {
@@ -261,11 +266,16 @@
   }
 
   /**
-   * 获取部门数据
+   * 获取医院数据
    */
   const getDeptList = () => {
     deptApi.accessDept().then((data: any) => {
       treeData.value = data
+      const chosen = data.find((h: { id: number }) => h.id === Number(route.query.hospitalId))
+      if (chosen) {
+        handleNodeClick(chosen)
+        nextTick(() => departmentTree.value?.setCurrentKey(chosen.id))
+      }
     })
   }
 

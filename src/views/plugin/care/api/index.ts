@@ -96,6 +96,7 @@ export type Stock = {
   handled?: string
 }
 export interface Person {
+  hospitalId: number
   id: number
   code: string
   name: string
@@ -128,6 +129,7 @@ export interface Person {
 }
 type PatientRow = Person & { boundDevices?: Pick<Device, 'id' | 'code' | 'kind' | 'online'>[] }
 export interface Device {
+  hospitalId: number
   id: number
   code: string
   sn?: string
@@ -249,6 +251,10 @@ export interface Task {
   records?: { status: string; note: string; at: string; operator: string }[]
 }
 export interface CareState {
+  platform: boolean
+  hospitalId: number
+  hospitals: { id: number; name: string; status: number }[]
+  staffByHospital: Record<number, string[]>
   patientCount?: number
   deviceStats?: { total: number; online: number; offline: number; pending: number }
   todayTasks?: Task[]
@@ -419,6 +425,7 @@ interface Actions {
   'message/send': { macAddress: string; messageType: DeviceTestType; content: string }
   'memory/delete': { macAddress: string; memoryNodeId: string }
   'devices/manage':
+    | { action: 'release'; id: number }
     | { action: 'register'; mac: string; alias: string }
     | { action: 'rename'; id: number; alias: string }
     | {
@@ -492,15 +499,17 @@ export async function list(section: Section, params: Filters) {
     params
   })
 }
-export function change<T extends Action>(
+export async function change<T extends Action>(
   path: T,
   payload: Payload<T>,
   revision: number,
-  viewDate: string
+  viewDate: string,
+  viewHospitalId?: number
 ) {
   if (path === 'patient/unbind' || path === 'message/send' || path === 'memory/delete')
-    return deviceOperation(path, { ...payload, revision, viewDate })
-  if (path === 'patients/intake/save') return addPatient({ ...payload, revision, viewDate })
+    return deviceOperation(path, { ...payload, revision, viewDate, viewHospitalId })
+  if (path === 'patients/intake/save')
+    return addPatient({ ...payload, revision, viewDate, viewHospitalId })
   if (
     path === 'patients/manage' &&
     'action' in payload &&
@@ -508,9 +517,20 @@ export function change<T extends Action>(
     'id' in payload &&
     payload.id
   )
-    return deletePatient(payload.id, revision, viewDate)
+    return deletePatient(payload.id, revision, viewDate, viewHospitalId)
+  let claimTicket: string | undefined
+  if (path === 'devices/manage' && 'action' in payload && payload.action === 'register') {
+    const receipt = await request.post<{ claimTicket: string }>({
+      url: base + 'devices/claim-ticket',
+      data: { mac: payload.mac, viewHospitalId }
+    })
+    claimTicket = receipt.claimTicket
+  }
   const method = path.endsWith('/save') ? 'post' : path.endsWith('/destroy') ? 'del' : 'put'
-  return request[method]<CareState>({ url: base + path, data: { ...payload, revision, viewDate } })
+  return request[method]<CareState>({
+    url: base + path,
+    data: { ...payload, revision, viewDate, viewHospitalId, claimTicket }
+  })
 }
 
 export function recognizeIntake(data: {

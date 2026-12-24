@@ -170,7 +170,16 @@
   const issue = computed(() => {
     if (!adjusting.value) {
       if (mismatch.value) return '识别到的患者信息与档案不一致，请更换处方。'
-      if (number.value && state.value.prescriptions.some((r) => r.number === number.value))
+      if (
+        number.value &&
+        state.value.prescriptions.some(
+          (r) =>
+            r.number === number.value &&
+            state.value.patients.some(
+              (p) => p.id === r.patientId && p.hospitalId === props.patient.hospitalId
+            )
+        )
+      )
         return '该处方编号已登记，请查看已有记录。'
       if (meds.value.length && !number.value) return '请填写处方编号。'
       if (receipt.value && !meds.value.length) return '请添加处方药品。'
@@ -290,77 +299,94 @@
   :global(.el-dialog.rx-intake > .el-dialog__body) {
     padding: 0 !important;
   }
+
   :global(.el-dialog.rx-intake > .el-dialog__footer) {
     padding-top: 8px;
   }
+
   .xz-body :deep(.el-step__head.is-process),
   .xz-body :deep(.el-step__title.is-process) {
     color: var(--xz-blue);
     border-color: var(--xz-blue);
   }
+
   .heading {
     flex-wrap: wrap;
     padding-right: 30px;
   }
+
   .heading h2 {
     margin-right: 10px;
-    color: var(--xz-ink);
-    font-weight: 600;
     font-size: 18px;
+    font-weight: 600;
+    color: var(--xz-ink);
   }
+
   .heading span {
     color: var(--xz-soft);
     overflow-wrap: anywhere;
   }
+
   .xz-body,
   .foot,
   .heading {
     margin-inline: 8px;
   }
+
   .xz-body :deep(.el-steps--simple) {
-    background: var(--xz-pale);
     padding: 11px 15%;
+    background: var(--xz-pale);
   }
+
   .xz-body :deep(.el-step__title) {
     font-size: 14px;
     white-space: nowrap;
   }
+
   .content {
-    max-height: min(640px, calc(100dvh - 235px));
     min-height: min(260px, 32vh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: min(640px, calc(100dvh - 235px));
     padding: 15px 10px 4px 0;
     margin-right: -10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
+
   .schedule,
   .foot {
     flex-wrap: wrap;
     gap: 10px;
   }
+
   .schedule {
     margin-bottom: 16px;
   }
+
   .schedule :deep(.el-date-editor) {
     width: 158px;
   }
+
   .xz-warn {
     margin: 0 0 12px;
   }
+
   .foot {
-    border-top: 1px solid var(--xz-line);
     padding: 15px 0 0;
     text-align: left;
+    border-top: 1px solid var(--xz-line);
   }
+
   .hint {
-    font-size: 13px;
-    color: var(--xz-soft);
     flex: 1;
     min-width: 180px;
+    font-size: 13px;
+    color: var(--xz-soft);
   }
+
   .problem {
     color: var(--xz-orange);
   }
+
   .foot .xz-line {
     flex-wrap: wrap;
     margin-left: auto;

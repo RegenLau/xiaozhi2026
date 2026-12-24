@@ -2,10 +2,11 @@ import request from '@/utils/http'
 import { AppRouteRecord } from '@/types/router'
 
 export const carePreviewAccounts = [
-  { username: '周药师', role: 'R_PHARMACIST' },
-  { username: '系统管理员', role: 'R_CARE_ADMIN' },
-  { username: '业务管理员', role: 'R_BUSINESS' },
-  { username: '设备管理员', role: 'R_DEVICE' }
+  { username: '江宁路 · 周药师', role: 'R_PHARMACIST' },
+  { username: '平台管理员', role: 'R_CARE_ADMIN' },
+  { username: '江宁路 · 医院管理员', role: 'R_BUSINESS' },
+  { username: '滨江医院 · 医院管理员', role: 'R_BUSINESS_B' },
+  { username: '江宁路 · 设备管理员', role: 'R_DEVICE' }
 ] as const
 
 export type CarePreviewAccount = (typeof carePreviewAccounts)[number]

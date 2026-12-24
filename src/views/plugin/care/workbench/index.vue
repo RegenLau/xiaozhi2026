@@ -1,6 +1,7 @@
 <template>
   <CareFrame title="工作台">
     <template #actions>
+      <HospitalFilter />
       <ElButton v-if="can(803)" plain type="primary" :icon="Calendar" @click="go('plans')"
         >提醒方案</ElButton
       >
@@ -77,7 +78,7 @@
           ><b>{{ g.n }} 台 ›</b>
         </button>
         <ElButton
-          v-if="state.devices.length > assigned"
+          v-if="devices[2].n"
           class="wide mt-4"
           plain
           type="primary"
@@ -129,21 +130,27 @@
 <script setup lang="ts">
   import { Calendar, Plus, User, Monitor, TrendCharts, Bell } from '@element-plus/icons-vue'
   import CareFrame from '../modules/CareFrame.vue'
+  import HospitalFilter from '../modules/HospitalFilter.vue'
   import { useCarePage, deviceCategory, reminderTone, reminderStatus, percent } from '../model'
   const { state, can, go, person, profile, startIntake, showPatient, tasksFor, primary } =
     useCarePage()
   const active = computed(() => state.value.patients.filter((p) => !p.archived))
   const risk = computed(() => active.value.filter((p) => p.risk))
   const devices = computed(() =>
-    ['在线', '离线', '待分配'].map((label, i) => ({
+    [
+      '在线',
+      '离线',
+      '待分配',
+      ...(state.value.platform && !state.value.hospitalId ? ['未归属'] : [])
+    ].map((label, i) => ({
       label,
       n: state.value.devices.filter((d) => deviceCategory(d) === label).length,
-      tone: ['green', 'orange', 'gray'][i]
+      tone: ['green', 'orange', 'gray', 'gray'][i]
     }))
   )
   const online = computed(() => state.value.deviceStats?.online ?? devices.value[0].n)
   const total = computed(() => state.value.deviceStats?.total ?? state.value.devices.length)
-  const assigned = computed(() => online.value + devices.value[1].n)
+
   const metrics = computed(() => {
     const week = active.value.flatMap((p) => p.week)
     return [
@@ -214,96 +221,117 @@
     display: grid;
     gap: 16px;
   }
+
   .summary {
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     margin-bottom: 16px;
   }
+
   .summary button {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    text-align: left;
+    justify-content: space-between;
     color: var(--xz-text);
+    text-align: left;
     cursor: default;
   }
+
   .summary button:enabled {
     cursor: pointer;
   }
+
   .summary button:enabled:hover {
     border-color: var(--tone);
   }
+
   .summary strong {
     display: block;
+    margin-top: 5px;
     font-size: 29px;
     line-height: 38px;
-    margin-top: 5px;
   }
+
   .summary em {
+    margin-left: 7px;
+    font-size: 13px;
     font-style: normal;
     font-weight: 400;
-    font-size: 13px;
     color: var(--xz-soft);
-    margin-left: 7px;
   }
+
   .symbol {
-    background: color-mix(in srgb, var(--tone) 10%, var(--xz-bg));
-    color: var(--tone);
     width: 45px;
     height: 45px;
     font-size: 23px;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 10%, var(--xz-bg));
     border-radius: 12px;
   }
+
   .home-grid {
     grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
   }
+
   .schedule {
     max-height: 282px;
-    overflow: auto;
     padding-right: 6px;
+    overflow: auto;
   }
+
   .progress {
     display: flex;
     gap: 22px;
     padding: 14px 0;
   }
+
   .event,
   .chat {
     display: grid;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
     grid-template-columns: 58px 80px 1fr 84px;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
     text-align: left;
   }
+
   .event button {
     justify-self: start;
   }
+
   .event button:last-child {
     justify-self: end;
   }
+
   .chat {
     grid-template-columns: 80px minmax(0, 1fr) auto;
   }
+
   .wide {
     width: 100%;
   }
+
   button.xz-record:hover,
   .event:hover {
     background: var(--xz-pale);
   }
+
   .device-ratio {
     margin: 22px 0 12px;
   }
+
   .device-ratio strong {
     font-size: 24px;
   }
+
   .el-progress {
     margin-bottom: 12px;
   }
-  @media (max-width: 1050px) {
+
+  @media (width <= 1050px) {
     .home-grid {
       grid-template-columns: 1fr;
     }
+
     .summary {
       grid-template-columns: 1fr 1fr;
     }

@@ -1,194 +1,83 @@
 <template>
-  <el-dialog
+  <ElDialog
     v-model="visible"
-    :title="dialogType === 'add' ? '新增部门' : '编辑部门'"
-    width="600px"
+    :title="adding ? '新增医院' : '编辑医院'"
+    width="min(520px, 92vw)"
     align-center
     :close-on-click-modal="false"
-    @close="handleClose"
   >
-    <el-form ref="formRef" :model="formData" :rules="rules" label-width="120px">
-      <el-form-item label="上级部门" prop="parent_id">
-        <el-tree-select
-          v-model="formData.parent_id"
-          :data="optionData.treeData"
-          :render-after-expand="false"
-          check-strictly
-          clearable
-        />
-      </el-form-item>
-      <el-form-item label="部门名称" prop="name">
-        <el-input v-model="formData.name" placeholder="请输入部门名称" />
-      </el-form-item>
-      <el-form-item label="部门编码" prop="code">
-        <el-input v-model="formData.code" placeholder="请输入部门编码" />
-      </el-form-item>
-      <el-form-item label="部门领导">
-        <sa-user v-model="formData.leader_id" />
-      </el-form-item>
-      <el-form-item label="描述" prop="remark">
-        <el-input
-          v-model="formData.remark"
-          type="textarea"
-          :rows="3"
-          placeholder="请输入部门描述"
-        />
-      </el-form-item>
-      <el-form-item label="排序" prop="sort">
-        <el-input-number v-model="formData.sort" placeholder="请输入排序" />
-      </el-form-item>
-      <el-form-item label="启用" prop="status">
-        <sa-radio v-model="formData.status" dict="data_status" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="handleClose">取消</el-button>
-      <el-button type="primary" @click="handleSubmit">提交</el-button>
-    </template>
-  </el-dialog>
+    <ElForm ref="form" :model="fields" label-width="90px" @submit.prevent="submit">
+      <ElFormItem
+        label="医院名称"
+        prop="name"
+        :rules="[{ required: true, message: '请输入医院名称' }]"
+      >
+        <ElInput v-model.trim="fields.name" placeholder="请输入医院全称" maxlength="80" />
+      </ElFormItem>
+      <ElFormItem
+        label="医院编码"
+        prop="code"
+        :rules="[{ required: true, message: '请输入医院编码' }]"
+      >
+        <ElInput v-model.trim="fields.code" placeholder="请输入唯一编码" maxlength="30" />
+      </ElFormItem>
+      <ElFormItem label="联系人"
+        ><ElInput v-model.trim="fields.contact" maxlength="32"
+      /></ElFormItem>
+      <ElFormItem label="联系电话"
+        ><ElInput v-model.trim="fields.phone" maxlength="32"
+      /></ElFormItem>
+      <ElFormItem label="状态"><SaRadio v-model="fields.status" dict="data_status" /></ElFormItem>
+      <ElAlert
+        v-if="fields.status !== 1"
+        type="warning"
+        :closable="false"
+        title="停用后，本院所有账号将无法访问后台。患者和设备归属保留。"
+      />
+      <ElFormItem label="备注" class="mt-4"
+        ><ElInput type="textarea" v-model="fields.remark" maxlength="200"
+      /></ElFormItem>
+    </ElForm>
+    <template #footer
+      ><ElButton @click="visible = false">取消</ElButton
+      ><ElButton type="primary" :loading="busy" @click="submit">保存</ElButton></template
+    >
+  </ElDialog>
 </template>
-
 <script setup lang="ts">
+  import type { FormInstance } from 'element-plus'
   import api from '@/api/system/dept'
-  import { ElMessage } from 'element-plus'
-  import type { FormInstance, FormRules } from 'element-plus'
-
-  interface Props {
-    modelValue: boolean
-    dialogType: string
-    data?: Record<string, any>
-  }
-
-  interface Emits {
-    (e: 'update:modelValue', value: boolean): void
-    (e: 'success'): void
-  }
-
-  const props = withDefaults(defineProps<Props>(), {
-    modelValue: false,
-    dialogType: 'add',
-    data: undefined
+  const props = defineProps<{ dialogType: string; data?: Record<string, any> }>()
+  const emit = defineEmits<{ success: [] }>()
+  const visible = defineModel<boolean>()
+  const adding = computed(() => props.dialogType === 'add')
+  const form = ref<FormInstance>()
+  const busy = ref(false)
+  const fields = reactive({ name: '', code: '', phone: '', contact: '', remark: '', status: 1 })
+  watch(visible, (open) => {
+    if (!open) return
+    const row = adding.value ? undefined : props.data
+    Object.assign(fields, {
+      name: row?.name || '',
+      code: row?.code || '',
+      phone: row?.phone || '',
+      contact: row?.contact || '',
+      remark: row?.remark || '',
+      status: row?.status ?? 1
+    })
+    form.value?.clearValidate()
   })
-
-  const emit = defineEmits<Emits>()
-
-  const formRef = ref<FormInstance>()
-  const optionData = reactive({
-    treeData: <any[]>[]
-  })
-
-  /**
-   * 弹窗显示状态双向绑定
-   */
-  const visible = computed({
-    get: () => props.modelValue,
-    set: (value) => emit('update:modelValue', value)
-  })
-
-  /**
-   * 表单验证规则
-   */
-  const rules = reactive<FormRules>({
-    parent_id: [{ required: true, message: '请选择上级部门', trigger: 'change' }],
-    name: [{ required: true, message: '请输入部门名称', trigger: 'blur' }],
-    code: [{ required: true, message: '请输入部门编码', trigger: 'blur' }]
-  })
-
-  /**
-   * 初始数据
-   */
-  const initialFormData = {
-    id: null,
-    parent_id: null,
-    level: '',
-    name: '',
-    code: '',
-    leader_id: null,
-    remark: '',
-    sort: 100,
-    status: 1
-  }
-
-  /**
-   * 表单数据
-   */
-  const formData = reactive({ ...initialFormData })
-
-  /**
-   * 监听弹窗打开，初始化表单数据
-   */
-  watch(
-    () => props.modelValue,
-    (newVal) => {
-      if (newVal) {
-        initPage()
-      }
-    }
-  )
-
-  /**
-   * 初始化页面数据
-   */
-  const initPage = async () => {
-    // 先重置为初始值
-    Object.assign(formData, initialFormData)
-
-    const data = await api.list({ tree: true })
-    optionData.treeData = [
-      {
-        id: 0,
-        value: 0,
-        label: '无上级部门',
-        children: data
-      }
-    ]
-
-    // 如果有数据，则填充数据
-    if (props.data) {
-      await nextTick()
-      initForm()
-    }
-  }
-
-  /**
-   * 初始化表单数据
-   */
-  const initForm = () => {
-    if (props.data) {
-      for (const key in formData) {
-        if (props.data[key] != null && props.data[key] != undefined) {
-          ;(formData as any)[key] = props.data[key]
-        }
-      }
-    }
-  }
-
-  /**
-   * 关闭弹窗并重置表单
-   */
-  const handleClose = () => {
-    visible.value = false
-    formRef.value?.resetFields()
-  }
-
-  /**
-   * 提交表单
-   */
-  const handleSubmit = async () => {
-    if (!formRef.value) return
+  async function submit() {
+    if (busy.value || !(await form.value?.validate().catch(() => false))) return
+    busy.value = true
     try {
-      await formRef.value.validate()
-      if (props.dialogType === 'add') {
-        await api.save(formData)
-        ElMessage.success('新增成功')
-      } else {
-        await api.update(formData)
-        ElMessage.success('修改成功')
-      }
+      if (adding.value) await api.save(fields)
+      else await api.update({ ...fields, id: props.data?.id })
+      ElMessage.success('医院信息已保存')
+      visible.value = false
       emit('success')
-      handleClose()
-    } catch (error) {
-      console.log('表单验证失败:', error)
+    } finally {
+      busy.value = false
     }
   }
 </script>

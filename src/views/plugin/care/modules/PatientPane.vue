@@ -30,6 +30,9 @@
               >{{ !primary(p.id) ? '未绑定' : primary(p.id)?.online ? '在线' : '离线' }}</span
             >
           </span>
+          <small v-if="state.platform" class="xz-muted block">{{
+            hospitalName(p.hospitalId)
+          }}</small>
           <div class="summary"><slot name="summary" :patient="p" /></div>
         </button>
         <ElEmpty v-if="!people.length" :image-size="60" description="没有匹配患者" />
@@ -57,6 +60,9 @@
                     .join(' · ')
                 }}</span></h2
               >
+              <small v-if="state.platform" class="mr-3">{{
+                hospitalName(selected.hospitalId)
+              }}</small>
               <small v-if="can(802) && selected.pharmacist"
                 >管理药师 {{ selected.pharmacist }}</small
               >
@@ -85,7 +91,7 @@
   import { matchesPatient } from '../services'
   import { Search } from '@element-plus/icons-vue'
   import { useCare } from '../model'
-  const { state, can, primary, showPatient, profile, grid, backTitle } = useCare()
+  const { state, hospitalName, can, primary, showPatient, profile, grid, backTitle } = useCare()
   const route = useRoute(),
     router = useRouter()
   const props = defineProps<{ linkName?: boolean; scrollContent?: boolean; order?: number[] }>()

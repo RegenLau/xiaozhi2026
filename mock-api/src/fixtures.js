@@ -20,8 +20,8 @@ const baseMenus = [
   ],
   ...careMenus,
   [3, 0, '系统管理', 'System', 1, '/system', '', 'ri:user-3-line'],
-  [4, 3, '用户管理', 'User', 2, 'user', '/system/user', 'ri:user-line'],
-  [5, 3, '部门管理', 'Dept', 2, 'dept', '/system/dept', 'ri:node-tree'],
+  [4, 3, '账号管理', 'User', 2, 'user', '/system/user', 'ri:user-line'],
+  [5, 3, '医院管理', 'Dept', 2, 'dept', '/system/dept', 'ri:node-tree'],
   [6, 3, '角色管理', 'Role', 2, 'role', '/system/role', 'ri:admin-line'],
   [7, 3, '岗位管理', 'Post', 2, 'post', '/system/post', 'ri:signpost-line'],
   [8, 3, '菜单管理', 'Menu', 2, 'menu', '/system/menu', 'ri:menu-line'],
@@ -318,21 +318,16 @@ function generatorColumns(tableId) {
 export function createInitialState() {
   const menus = createMenuRecords()
   const depts = [
-    [1, 0, '产品中心', 'PRODUCT', 1, 100],
-    [2, 1, '产品设计部', 'DESIGN', 1, 90],
-    [3, 1, '用户研究部', 'RESEARCH', 2, 80],
-    [4, 0, '技术中心', 'TECH', 1, 70],
-    [5, 4, '前端研发部', 'FRONTEND', 2, 60],
-    [6, 4, '质量保障部', 'QA', 3, 50]
-  ].map(([id, parent_id, name, code, leader_id, sort]) => ({
+    [1, '江宁路社区卫生服务中心', 'H001', '周主任'],
+    [2, '滨江医院', 'H002', '陈主任']
+  ].map(([id, name, code, contact]) => ({
     id,
-    parent_id,
     name,
     code,
-    leader_id,
-    leader: { id: leader_id, username: leader_id === 1 ? 'admin' : `user${leader_id}` },
-    remark: `${name} Mock 数据`,
-    sort,
+    contact,
+    phone: '',
+    parent_id: 0,
+    remark: '',
     status: 1,
     create_time: createdAt,
     update_time: createdAt
@@ -341,7 +336,7 @@ export function createInitialState() {
   const roles = [
     {
       id: 1,
-      name: '超级管理员',
+      name: '平台管理员',
       code: 'superAdmin',
       level: 1,
       remark: '拥有全部功能权限',
@@ -370,10 +365,10 @@ export function createInitialState() {
     {
       id: 1,
       username: 'admin',
-      realname: '产品管理员',
+      realname: '平台管理员',
       phone: '13800000000',
       email: 'admin@example.com',
-      dept_id: 1,
+      dept_id: 0,
       role_ids: [1],
       post_ids: [1],
       gender: '1',
@@ -383,12 +378,12 @@ export function createInitialState() {
     {
       id: 2,
       username: 'lina',
-      realname: '李娜',
+      realname: '江宁路管理员',
       phone: '13800000001',
       email: 'lina@example.com',
-      dept_id: 2,
-      role_ids: [2],
-      post_ids: [2],
+      dept_id: 1,
+      role_ids: [802],
+      post_ids: [],
       gender: '2',
       dashboard: 'work',
       status: 1
@@ -396,12 +391,12 @@ export function createInitialState() {
     {
       id: 3,
       username: 'chenyu',
-      realname: '陈宇',
+      realname: '滨江管理员',
       phone: '13800000002',
       email: 'chenyu@example.com',
-      dept_id: 5,
-      role_ids: [3],
-      post_ids: [3],
+      dept_id: 2,
+      role_ids: [802],
+      post_ids: [],
       gender: '1',
       dashboard: 'work',
       status: 1
@@ -733,7 +728,7 @@ export function createInitialState() {
       generate_path: 'app/system',
       generate_menus: 'index,save,update,read,destroy',
       belong_menu_id: 80,
-      menu_name: '用户管理',
+      menu_name: '账号管理',
       component_type: 'dialog',
       form_width: 800,
       is_full: 2,
@@ -824,12 +819,12 @@ export function createInitialState() {
       username: 'admin',
       email: 'admin@example.com',
       phone: '13800000000',
-      realname: '产品管理员',
+      realname: '平台管理员',
       avatar: placeholderImage('PM'),
       dashboard: 'statistics',
       gender: '1',
       signed: '用可交互原型验证产品方案',
-      department: { id: 1, name: '产品中心' }
+      platform: true
     },
     menus,
     depts,

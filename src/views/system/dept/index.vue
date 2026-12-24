@@ -8,18 +8,16 @@
       <ArtTableHeader v-model:columns="columnChecks" :loading="loading" @refresh="refreshData">
         <template #left>
           <ElSpace wrap>
-            <ElButton v-permission="'core:dept:save'" @click="showDialog('add')" v-ripple>
+            <ElButton
+              type="primary"
+              v-permission="'core:dept:save'"
+              @click="showDialog('add')"
+              v-ripple
+            >
               <template #icon>
                 <ArtSvgIcon icon="ri:add-fill" />
               </template>
-              新增
-            </ElButton>
-            <ElButton @click="toggleExpand" v-ripple>
-              <template #icon>
-                <ArtSvgIcon v-if="isExpanded" icon="ri:collapse-diagonal-line" />
-                <ArtSvgIcon v-else icon="ri:expand-diagonal-line" />
-              </template>
-              {{ isExpanded ? '收起' : '展开' }}
+              新增医院
             </ElButton>
           </ElSpace>
         </template>
@@ -27,25 +25,30 @@
 
       <!-- 表格 -->
       <ArtTable
-        ref="tableRef"
         rowKey="id"
         :loading="loading"
         :data="data"
         :columns="columns"
-        :default-expand-all="true"
         @sort-change="handleSortChange"
         @pagination:size-change="handleSizeChange"
         @pagination:current-change="handleCurrentChange"
       >
         <!-- 操作列 -->
         <template #operation="{ row }">
-          <div class="flex gap-2">
+          <div class="flex gap-2 items-center">
+            <ElButton
+              link
+              type="primary"
+              @click="router.push({ path: '/system/user', query: { hospitalId: row.id } })"
+              >管理账号</ElButton
+            >
             <SaButton
               v-permission="'core:dept:update'"
               type="secondary"
               @click="showDialog('edit', row)"
             />
             <SaButton
+              v-if="!row.accountCount && !row.deviceCount && !row.patientCount"
               v-permission="'core:dept:destroy'"
               type="error"
               @click="deleteRow(row, api.delete, refreshData)"
@@ -72,10 +75,7 @@
   import TableSearch from './modules/table-search.vue'
   import EditDialog from './modules/edit-dialog.vue'
 
-  // 状态管理
-  const isExpanded = ref(true)
-  const tableRef = ref()
-
+  const router = useRouter()
   // 搜索表单
   const searchForm = ref({
     name: undefined,
@@ -106,38 +106,19 @@
     core: {
       apiFn: api.list,
       columnsFactory: () => [
-        { prop: 'name', label: '部门名称', minWidth: 200 },
-        { prop: 'code', label: '部门编码', minWidth: 120 },
-        { prop: 'leader.username', label: '部门领导', minWidth: 120 },
-        { prop: 'remark', label: '描述', minWidth: 150, showOverflowTooltip: true },
-        { prop: 'sort', label: '排序', width: 100 },
+        { prop: 'name', label: '医院名称', minWidth: 195, showOverflowTooltip: true },
+        { prop: 'code', label: '医院编码', minWidth: 112 },
+        { prop: 'contact', label: '联系人', minWidth: 100, showOverflowTooltip: true },
+        { prop: 'phone', label: '联系电话', minWidth: 135 },
+        { prop: 'accountCount', label: '账号数', width: 80 },
+        { prop: 'deviceCount', label: '设备数', width: 80 },
+        { prop: 'patientCount', label: '患者数', width: 80 },
         { prop: 'status', label: '状态', saiType: 'dict', saiDict: 'data_status', width: 100 },
-        { prop: 'create_time', label: '创建日期', width: 180, sortable: true },
-        { prop: 'operation', label: '操作', width: 100, fixed: 'right', useSlot: true }
+        { prop: 'operation', label: '操作', width: 168, fixed: 'right', useSlot: true }
       ]
     }
   })
 
   // 编辑配置
   const { dialogType, dialogVisible, dialogData, showDialog, deleteRow } = useSaiAdmin()
-
-  /**
-   * 切换展开/收起所有菜单
-   */
-  const toggleExpand = (): void => {
-    isExpanded.value = !isExpanded.value
-    nextTick(() => {
-      if (tableRef.value?.elTableRef && data.value) {
-        const processRows = (rows: any[]) => {
-          rows.forEach((row) => {
-            if (row.children?.length) {
-              tableRef.value.elTableRef.toggleRowExpansion(row, isExpanded.value)
-              processRows(row.children)
-            }
-          })
-        }
-        processRows(data.value)
-      }
-    })
-  }
 </script>

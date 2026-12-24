@@ -12,7 +12,7 @@
   >
     <div class="xz-body">
       <template v-if="original">
-        <p>解绑后设备会回到待分配状态，患者详情中不再关联该设备。</p>
+        <p>解绑后设备仍归属原医院，可重新分配给本院患者。</p>
         <dl class="xz-facts">
           <dt>设备编号</dt><dd>{{ original.mac || original.code }}</dd> <dt>绑定患者</dt
           ><dd>{{ person(id)?.name }}</dd>
@@ -34,7 +34,10 @@
             @change="id = $event"
           >
             <ElOption
-              v-for="p in state.patients.filter((p) => !p.archived && !p.primary)"
+              v-for="p in state.patients.filter(
+                (p) =>
+                  !p.archived && !p.primary && p.hospitalId === device(ui.preselected)?.hospitalId
+              )"
               :key="p.id"
               :value="p.id"
               :label="[p.name, p.rx].filter(Boolean).join(' · ')"

@@ -16,6 +16,7 @@ export const fromWire = (o) =>
 function deviceRow(d, p) {
   return {
     id: d.id,
+    hospital_id: d.hospitalId,
     alias: d.alias,
     mac_address: d.mac,
     app_version: d.version,
@@ -83,7 +84,8 @@ export function registerXiaozhi(app, { handle, view, respond, list, schedule, pl
     total: c.devices.length,
     online: c.devices.filter((d) => d.patientId && d.online).length,
     offline: c.devices.filter((d) => d.patientId && !d.online).length,
-    pending: c.devices.filter((d) => !d.patientId).length
+    pending: c.devices.filter((d) => d.hospitalId && !d.patientId).length,
+    unassigned: c.devices.filter((d) => !d.hospitalId).length
   }))
   read('memory/list', (c, b) => {
     const d = b.macAddress ? deviceByMac(c, b.macAddress) : find(c.devices, b.deviceId)
@@ -115,7 +117,12 @@ export function registerXiaozhi(app, { handle, view, respond, list, schedule, pl
     '/app/care/devices/bind-code',
     handle((req) => {
       const { deviceId, patientId } = req.body
-      const d = find(view(req).devices, deviceId)
+      const c = view(req)
+      const d = find(c.devices, deviceId)
+      check(
+        d.hospitalId && (!patientId || find(c.patients, patientId).hospitalId === d.hospitalId),
+        '请选择同院患者和设备'
+      )
       check(!d.patientId || (!d.mini && d.patientId === patientId), '该设备已绑定，请刷新后重试')
       const now = Date.now()
       for (const [key, t] of tickets) if (t.expires <= now) tickets.delete(key)

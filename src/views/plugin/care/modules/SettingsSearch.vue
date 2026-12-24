@@ -78,7 +78,7 @@
   const emit = defineEmits<{ search: [params: Record<string, unknown>]; reset: [] }>()
   const dict = useDictStore()
   const tabs = computed(() => [
-    { value: '', label: props.section === 'user' ? '全部管理员' : '全部角色' },
+    { value: '', label: props.section === 'user' ? '全部账号' : '全部角色' },
     ...dict
       .getByCode('data_status')
       .map((item) => ({ value: String(item.value), label: item.label }))

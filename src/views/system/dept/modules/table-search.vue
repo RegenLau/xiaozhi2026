@@ -9,13 +9,13 @@
     @expand="handleExpand"
   >
     <el-col v-bind="setSpan(6)">
-      <el-form-item label="部门名称" prop="name">
-        <el-input v-model="formData.name" placeholder="请输入部门名称" clearable />
+      <el-form-item label="医院名称" prop="name">
+        <el-input v-model="formData.name" placeholder="请输入医院名称" clearable />
       </el-form-item>
     </el-col>
     <el-col v-bind="setSpan(6)">
-      <el-form-item label="部门编码" prop="code">
-        <el-input v-model="formData.code" placeholder="请输入部门编码" clearable />
+      <el-form-item label="医院编码" prop="code">
+        <el-input v-model="formData.code" placeholder="请输入医院编码" clearable />
       </el-form-item>
     </el-col>
     <el-col v-bind="setSpan(6)">

@@ -2,6 +2,7 @@ import { registerXiaozhi, xzPath, fromWire, deviceByMac } from './xiaozhi.js'
 import {
   initFlow,
   note,
+  prescriptionInHospital,
   recordRx,
   medKey,
   followUps,
@@ -311,6 +312,10 @@ function bind(c, patientId, ids, primary) {
   check(Array.isArray(ids) && ids.length <= 1, '一位患者只能绑定一台音箱')
   const devices = ids.map((id) => find(c.devices, id))
   check(
+    devices.every((d) => d.hospitalId === p.hospitalId),
+    '只能绑定本院的设备'
+  )
+  check(
     devices.every((d) => !d.patientId || d.patientId === patientId),
     '设备已被占用'
   )
@@ -323,6 +328,7 @@ function bind(c, patientId, ids, primary) {
         period.end = c.today + ' ' + c.clock + ':59'
         ;(c.bindingHistory ??= []).push({
           deviceId: d.id,
+          code: d.code,
           ...period,
           mini: d.mini,
           memories: d.memories
@@ -405,7 +411,7 @@ function patientWrite(c, b, isNew) {
     birthday = '',
     document = '',
     family = [],
-    pharmacist = '周药师',
+    pharmacist = c.staff[0],
     firstPharmacist = pharmacist
   } = b
   const age = birthday
@@ -446,13 +452,24 @@ function patientWrite(c, b, isNew) {
   const id = isNew ? c.nextPatient++ : old.id
   check(
     !c.patients.some(
-      (p) => !p.deleted && p.id !== id && p.name === name.trim() && p.phone === phone
+      (p) =>
+        !p.deleted &&
+        p.hospitalId === c.hospitalId &&
+        p.id !== id &&
+        p.name === name.trim() &&
+        p.phone === phone
     ),
     '已有同名同手机号患者，请检查已有档案'
   )
   check(
     !document.trim() ||
-      !c.patients.some((p) => !p.deleted && p.id !== id && p.document === document.trim()),
+      !c.patients.some(
+        (p) =>
+          !p.deleted &&
+          p.hospitalId === c.hospitalId &&
+          p.id !== id &&
+          p.document === document.trim()
+      ),
     '证件号已登记，请检查已有档案'
   )
   const info = {
@@ -494,7 +511,7 @@ function patientWrite(c, b, isNew) {
       id,
       ...info,
       code: 'P' + (26000 + id),
-      dept: c.dept || 1,
+      hospitalId: c.hospitalId,
       created: c.today,
       primary: 0,
       archived: false,
@@ -518,10 +535,7 @@ function patientWrite(c, b, isNew) {
   return id
 }
 function validateEvidence(c, rx, evidence) {
-  check(
-    validText(rx, 60) && !c.prescriptions.some((r) => r.number === rx),
-    '请填写未登记的处方编号'
-  )
+  check(validText(rx, 60) && !prescriptionInHospital(c, rx, c.hospitalId), '请填写未登记的处方编号')
   check(
     Array.isArray(evidence.original) &&
       evidence.original.length &&
@@ -1210,6 +1224,7 @@ function deviceWrite(c, b, edit, initialWifi = '未连接') {
   )
   const d = {
     id: nextId(c.devices),
+    hospitalId: c.hospitalId,
     kind,
     code,
     alias: alias.trim(),
@@ -1238,11 +1253,33 @@ function deviceWrite(c, b, edit, initialWifi = '未连接') {
   }
   return d.id
 }
+function registrationMac(value) {
+  check(validText(value, 32), '请填写设备 MAC 地址')
+  const raw = value.trim().replaceAll('-', ':').toUpperCase()
+  const mac = /^[0-9A-F]{12}$/.test(raw) ? raw.match(/../g).join(':') : raw
+  check(/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac), '请检查 MAC 地址')
+  return mac
+}
+function registrationTarget(c, mac, hospitalId) {
+  const registered = c.devices.find((d) => d.mac === mac)
+  if (registered) {
+    check(registered.hospitalId !== hospitalId, '该设备已添加，请勿重复添加')
+    check(!registered.hospitalId, '该设备已归属其他医院，请联系平台管理员')
+  }
+  return registered
+}
 function deviceAction(c, b) {
   if (b.action === 'register') {
-    check(validText(b.mac, 32), '请填写设备 MAC 地址')
-    const raw = b.mac.trim()
-    const mac = /^[\da-f]{12}$/i.test(raw) ? raw.match(/../g).join(':') : raw
+    const mac = registrationMac(b.mac)
+    const registered = registrationTarget(c, mac, c.hospitalId)
+    if (registered) {
+      check(validText(b.alias, 30), '请填写设备名称')
+      registered.hospitalId = c.hospitalId
+      registered.alias = b.alias.trim()
+      c.devices.splice(c.devices.indexOf(registered), 1)
+      c.devices.unshift(registered)
+      return registered.id
+    }
     let number = 1000 + nextId(c.devices)
     while (c.devices.some((d) => d.code === 'XZ-' + number || d.sn === 'XZ-' + number)) number++
     return deviceWrite(
@@ -1254,12 +1291,35 @@ function deviceAction(c, b) {
   }
   if (b.action === 'refresh') {
     for (const d of c.devices) {
+      if (!b.visibleDevices.has(d.id)) continue
       if (d.online) d.heartbeat = c.clock
       d.lastCheck = formatDateTime()
     }
     return
   }
   const d = find(c.devices, b.id)
+  if (b.action === 'release') {
+    check(d.hospitalId, '设备已解除医院归属')
+    check(!d.patientId && !d.mini, '请先解绑患者和小程序，再解除医院归属')
+    Object.assign(d, {
+      hospitalId: 0,
+      alias: '小智音箱 ' + d.code,
+      memories: [],
+      memoryRead: '',
+      mini: false,
+      lastTest: undefined,
+      lastAction: '',
+      online: false,
+      heartbeat: '暂无',
+      wifi: '待同步',
+      battery: null,
+      bound: '',
+      log: [],
+      periods: []
+    })
+    return d.id
+  }
+  check(d.hospitalId, '请先由医院添加设备')
   if (b.action === 'rename') {
     check(validText(b.alias, 30), '请填写 1 至 30 个字符的设备名称')
     d.alias = b.alias.trim()
@@ -1355,7 +1415,9 @@ function list(c, section, q, access) {
           (!q.kind || q.kind === d.kind) &&
           status(d.online ? '在线' : '离线') &&
           (!q.mini || q.mini === (d.mini ? '已绑定' : '未绑定')) &&
-          (!q.category || q.category === (!d.patientId ? '待分配' : d.online ? '在线' : '离线')) &&
+          (!q.category ||
+            q.category ===
+              (!d.hospitalId ? '未归属' : !d.patientId ? '待分配' : d.online ? '在线' : '离线')) &&
           (!q.bound || q.bound === (d.patientId ? '已绑定' : '待分配'))
       )
       .map(deviceSummary)
@@ -1423,21 +1485,29 @@ function list(c, section, q, access) {
   }
   return paginate(rows, q)
 }
-function staffNames(state) {
+function staffNames(state, hospitalId) {
   return state.users
-    .filter((u) => u.role_ids.includes(801) && u.status === 1)
+    .filter(
+      (u) =>
+        (!hospitalId || u.dept_id === hospitalId) &&
+        u.status === 1 &&
+        u.role_ids.some(
+          (id) => [801, 802].includes(id) && state.roles.some((r) => r.id === id && r.status === 1)
+        )
+    )
+    .sort((a, b) => Number(b.role_ids.includes(801)) - Number(a.role_ids.includes(801)))
     .map((u) => u.realname)
 }
 export function changeStaff(state, req, res) {
   const c = state.care
-  const from = state.users.find(
-    (u) => u.id === Number(req.body.id) && u.role_ids.includes(801)
-  )?.realname
+  const account = state.users.find((u) => u.id === Number(req.body.id) && u.role_ids.includes(801))
+  const from = account?.realname
   const to = req.body.to
-  if (!from || from === to || !staffNames(state).includes(to))
-    return res.json(failure(422, '请选择有效接收药师'))
+  if (!account || from === to || !staffNames(state, account.dept_id).includes(to))
+    return res.json(failure(422, '请选择同院接收药师'))
   c.operator = req.careActor || '系统管理员'
   for (const p of c.patients) {
+    if (p.hospitalId !== account.dept_id) continue
     if (p.pharmacist === from) p.pharmacist = to
     else if (
       !followUps(c).some((t) => t.patientId === p.id && t.owner === from) &&
@@ -1446,25 +1516,40 @@ export function changeStaff(state, req, res) {
       continue
     transferPatient(c, p.id, from, to)
   }
-  c.revision++
+  advanceRevision(c, account.dept_id)
   res.json(success({}, '已转交'))
 }
+// 全平台视图跟踪所有变动。各医院的独立操作不应使另一院正在填写的表单失效。
+function revisionFor(c, hospitalId) {
+  if (!hospitalId) return c.revision
+  return c.hospitalRevisions?.[hospitalId] ?? c.sharedRevision ?? c.revision
+}
+export function advanceRevision(c, hospitalId) {
+  c.sharedRevision ??= c.revision
+  c.hospitalRevisions ??= {}
+  c.revision++
+  if (hospitalId) c.hospitalRevisions[hospitalId] = c.revision
+  else {
+    c.sharedRevision = c.revision
+    c.hospitalRevisions = {}
+  }
+}
 function scoped(c, req) {
-  const unrestricted = !req.careScope || req.careScope === '全部患者'
-  if (unrestricted && !c.patients.some((p) => p.deleted)) return c
+  const inHospital = (row) => (req.platform && !req.hospitalId) || row.hospitalId === req.hospitalId
   const patients = c.patients.filter(
     (p) =>
       !p.deleted &&
-      (unrestricted ||
-        (req.careScope === '本人管理' ? p.pharmacist === req.careActor : p.dept === req.careDept))
+      inHospital(p) &&
+      (req.careScope !== '本人管理' || p.pharmacist === req.careActor)
   )
   const ids = new Set(patients.map((p) => p.id))
   const keep = (r) => ids.has(r.patientId)
   const filtered = {
     ...c,
+    revision: revisionFor(c, req.hospitalId),
     patients,
     devices: c.devices
-      .filter((d) => !d.patientId || keep(d))
+      .filter((d) => inHospital(d) && (!d.patientId || keep(d)))
       .map((d) => ({ ...d, periods: d.periods.filter(keep), log: d.log.filter(keep) })),
     history: Object.fromEntries(Object.entries(c.history).filter(([, r]) => keep(r)))
   }
@@ -1485,7 +1570,14 @@ function scoped(c, req) {
 }
 function allowWrite(c, req, path, b) {
   const view = scoped(c, req)
-  if (view === c) return
+  if (path === 'devices/manage') {
+    if (b.action === 'release') check(req.platform, '仅平台管理员可以解除医院归属')
+    if (b.action === 'refresh') b.visibleDevices = new Set(view.devices.map((d) => d.id))
+  }
+  if (Array.isArray(b.devices)) for (const deviceId of b.devices) find(view.devices, deviceId)
+  if (b.deviceId) find(view.devices, b.deviceId)
+  if (b.scanId) find(view.devices, b.scanId)
+  if (b.primary) find(view.devices, b.primary)
   const key = path.split('/')[0]
   if (
     (path === 'patients/save' || (path === 'patients/intake/save' && !b.id)) &&
@@ -1501,6 +1593,7 @@ function allowWrite(c, req, path, b) {
       '无此患者的管理权限'
     )
   if (key === 'devices' && (b.id || b.ids)) find(view.devices, b.id || b.ids[0])
+  return view.patients.find((p) => p.id === id)?.hospitalId
 }
 function previewChange(c, b) {
   const tmp = structuredClone(c)
@@ -1524,8 +1617,18 @@ export function registerCare(app, state) {
     const has = (id) => !req.careAccess || req.careAccess.includes(id)
     data.actor = req.careActor || '系统管理员'
     data.scope = req.careScope || '全部患者'
+    data.platform = !!req.platform
+    data.hospitalId = req.hospitalId || 0
+    data.hospitals = state.depts
+      .filter((h) => req.platform || h.id === req.hospitalId)
+      .map(({ id, name, status }) => ({ id, name, status }))
+    data.staffByHospital = Object.fromEntries(
+      data.hospitals.map((h) => [h.id, staffNames(state, h.id)])
+    )
+    data.staff = staffNames(state, req.hospitalId)
     if (!has(802)) {
-      data.patients = data.patients.map(({ id, name, code, primary, archived }) => ({
+      data.patients = data.patients.map(({ id, name, code, primary, archived, hospitalId }) => ({
+        hospitalId,
         id,
         name,
         code,
@@ -1563,7 +1666,6 @@ export function registerCare(app, state) {
   function handle(fn, code = 200) {
     return (req, res, next) => {
       try {
-        state.care.staff = staffNames(state)
         res.json({ ...success(fn(req)), code })
       } catch (e) {
         if (e instanceof Invalid) res.json(failure(422, e.message))
@@ -1571,6 +1673,30 @@ export function registerCare(app, state) {
       }
     }
   }
+  // 模拟设备服务返回的短时领取凭证。领取前仍需重查版本和设备归属。
+  const claims = new Map()
+  app.post(
+    base + 'devices/claim-ticket',
+    handle((req) => {
+      const mac = registrationMac(req.body.mac)
+      check(
+        state.depts.some((h) => h.id === req.hospitalId && h.status === 1),
+        '请选择启用中的医院'
+      )
+      registrationTarget(state.care, mac, req.hospitalId)
+      const now = Date.now()
+      for (const [key, claim] of claims) if (claim.expires <= now) claims.delete(key)
+      const claimTicket = crypto.randomUUID()
+      claims.set(claimTicket, {
+        mac,
+        accountId: req.accountId,
+        hospitalId: req.hospitalId,
+        revision: revisionFor(state.care, req.hospitalId),
+        expires: now + 120000
+      })
+      return { claimTicket }
+    })
+  )
   const checkTicket = registerXiaozhi(app, {
     handle,
     view: (req) => scoped(state.care, req),
@@ -1658,14 +1784,48 @@ export function registerCare(app, state) {
               '无提醒方案管理权限'
             )
           }
+          const registering = path === 'devices/manage' && b.action === 'register'
+          if (registering) {
+            const mac = registrationMac(b.mac)
+            registrationTarget(state.care, mac, req.hospitalId)
+            const claim = claims.get(b.claimTicket)
+            check(
+              claim &&
+                claim.mac === mac &&
+                claim.accountId === req.accountId &&
+                claim.hospitalId === req.hospitalId &&
+                claim.revision === b.revision &&
+                claim.expires > Date.now(),
+              '设备领取凭证无效，请重新添加'
+            )
+          }
           checkTicket(req, b)
-          check(b.revision === state.care.revision, '数据已变化，请刷新后再操作')
+          check(
+            b.revision === revisionFor(state.care, req.hospitalId),
+            '数据已变化，请刷新后再操作'
+          )
           if (req.carePreview && path === 'tasks/update')
             check(b.date === state.care.today, '仅可保存今日调整')
-          allowWrite(state.care, req, path, b)
+          const patientHospital = allowWrite(state.care, req, path, b)
           const c = structuredClone(state.care)
           c.operator = b.actor
-          c.dept = req.careDept || 1
+          c.hospitalId = patientHospital || req.hospitalId || 1
+          if (
+            req.careScope === '本人管理' &&
+            (path === 'patients/save' || path === 'patients/intake/save')
+          )
+            b.pharmacist = req.careActor
+          if (
+            b.action === 'register' ||
+            path === 'patients/save' ||
+            path === 'patients/intake/save'
+          ) {
+            check(
+              state.depts.some((h) => h.id === c.hospitalId && h.status === 1),
+              '请选择启用中的医院'
+            )
+          }
+          c.staff = staffNames(state, c.hospitalId)
           const id = fn(c, b)
           if (b.patientId && path.endsWith('manage')) {
             const group = path.split('/')[0]
@@ -1688,8 +1848,16 @@ export function registerCare(app, state) {
           }
           reconcile(c, state.care, b)
           settle(c, b.actor)
-          c.revision++
+          const originalHospital =
+            path === 'devices/manage' && b.id
+              ? state.care.devices.find((d) => d.id === b.id)?.hospitalId
+              : undefined
+          advanceRevision(c, req.hospitalId || originalHospital || patientHospital)
           const result = { ...respond(c, b.viewDate || c.today, req), savedId: id }
+          if (registering) {
+            const mac = registrationMac(b.mac)
+            for (const [key, claim] of claims) if (claim.mac === mac) claims.delete(key)
+          }
           state.care = c
           updateReceipts()
           return result
@@ -1852,7 +2020,7 @@ export function registerCare(app, state) {
           '请选择识别类型'
         )
       }
-      const result = intakeExample(state.care, target)
+      const result = intakeExample(scoped(state.care, req), target)
       if (kind === 'package' || kind === 'barcode') {
         const products = state.care.products
         const first = kind === 'package' ? 2 : 3

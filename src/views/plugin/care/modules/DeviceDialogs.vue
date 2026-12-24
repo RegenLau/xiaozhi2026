@@ -16,16 +16,19 @@
         }}</span></div
       >
       <dl class="xz-facts">
-        <dt>设备编号</dt><dd>{{ detail.code }}</dd
+        <template v-if="state.platform"
+          ><dt>所属医院</dt><dd>{{ hospitalName(detail.hospitalId) }}</dd></template
+        ><dt>设备编号</dt><dd>{{ detail.code }}</dd
         ><dt>MAC 地址</dt><dd>{{ detail.mac }}</dd
-        ><dt>绑定患者</dt><dd>{{ person(detail.patientId)?.name || '待分配' }}</dd>
+        ><dt>绑定患者</dt
+        ><dd>{{ person(detail.patientId)?.name || (detail.hospitalId ? '待分配' : '—') }}</dd>
         <dt>小程序绑定</dt><dd>{{ detail.mini ? '已绑定' : '未绑定' }}</dd
         ><dt>绑定日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
         ><dd>{{ detail.battery == null ? '—' : detail.battery + '%' }}</dd
         ><dt>WiFi 状态</dt><dd>{{ detail.wifi }}</dd> <dt>固件版本</dt><dd>{{ detail.version }}</dd
         ><dt>最后活跃</dt><dd>{{ detail.heartbeat }}</dd>
       </dl>
-      <div class="xz-line">
+      <div v-if="detail.hospitalId" class="xz-line">
         <ElButton type="primary" plain @click="ui.testDevice = detail.id">测试</ElButton>
         <ElButton @click="ui.memoryDevice = detail.id">设备记忆体</ElButton>
       </div>
@@ -40,7 +43,7 @@
       <ElButton v-if="detail.patientId" type="danger" plain @click="binding(detail.patientId)"
         >解绑设备</ElButton
       >
-      <template v-else>
+      <template v-else-if="detail.hospitalId">
         <ElButton @click="binding(0, detail.id)">绑定已有患者</ElButton>
         <ElButton v-if="can(802)" type="primary" @click="createPatient(detail.id)"
           >患者建档</ElButton
@@ -128,7 +131,8 @@
   import DeviceTest from './DeviceTest.vue'
   import { readMemory, type DeviceMemory } from '../api/xiaozhi'
   import { useCare, confirmAction } from '../model'
-  const { ui, device, person, can, busy, save, startIntake, binding, go } = useCare()
+  const { ui, device, person, state, hospitalName, can, busy, save, startIntake, binding, go } =
+    useCare()
   const testing = computed(() => device(ui.testDevice))
   const detail = computed(() => device(ui.deviceId))
   const mem = computed(() => device(ui.memoryDevice))
@@ -211,7 +215,7 @@
 
 <style scoped>
   .memory-text {
-    overflow-wrap: anywhere;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>

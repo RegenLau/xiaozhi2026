@@ -25,18 +25,20 @@ async function startCareServer(t, role) {
   await req('overview', null, 'GET', 401)
   // 已退出小智业务端的历史接口，继续使用脚手架的独立本地账号验证原有数据行为。
   const signIn = (name) =>
-    name === 'scaffold'
-      ? req(
-          '/core/login',
-          {
-            username: 'admin',
-            password: '123456',
-            code: '1234',
-            uuid: 'mock-captcha'
-          },
-          'POST'
-        )
-      : req('/mock/care-preview', { role: name }, 'POST')
+    typeof name === 'object'
+      ? req('/core/login', { ...name, code: '1234', uuid: 'mock-captcha' }, 'POST')
+      : name === 'scaffold'
+        ? req(
+            '/core/login',
+            {
+              username: 'admin',
+              password: '123456',
+              code: '1234',
+              uuid: 'mock-captcha'
+            },
+            'POST'
+          )
+        : req('/mock/care-preview', { role: name }, 'POST')
   const login = await signIn(role)
   auth = 'Bearer ' + login.access_token
   await req('/core/system/dictAll')
@@ -772,6 +774,9 @@ test('按 MAC 登记待分配音箱，重复、无效或过期的请求不新增
   for (const mac of ['', '30:ED:A0:B1:A1', 'https://example.org', c.devices[0].mac, null]) {
     await req('devices/manage', { ...register, mac }, 'PUT', 422)
   }
+  await req('devices/manage', register, 'PUT', 422)
+  Object.assign(register, await req('devices/claim-ticket', { mac: register.mac }, 'POST'))
+  await req('devices/manage', { ...register, mac: '30eda0b1a1b3' }, 'PUT', 422)
   await req('devices/manage', { ...register, alias: '  ' }, 'PUT', 422)
   const result = await req('devices/manage', {
     ...register,
@@ -794,6 +799,7 @@ test('按 MAC 登记待分配音箱，重复、无效或过期的请求不新增
   assert.equal(d.version, '待同步')
   await req('devices/manage', { ...register, mac: d.mac }, 'PUT', 422)
   await req('devices/manage', { ...register, mac: '30eda0b1a1b2' }, 'PUT', 422)
+  Object.assign(register, await req('devices/claim-ticket', { mac: '30eda0b1a1b3' }, 'POST'))
   await req(
     'devices/manage',
     { ...register, mac: '30eda0b1a1b3', revision: c.revision },
@@ -2035,4 +2041,180 @@ test('已有患者无设备和方案可直接录方，限制患者范围并同�
     await switchTo('R_CARE_ADMIN')
   }
   assert.equal((await req('overview')).prescriptions.length, c.prescriptions.length + 1)
+})
+
+test('按医院隔离账号、患者、设备和对话，平台解除归属后另一家医院才能重新领取', async (t) => {
+  const { req, c, switchTo } = await startCareServer(t, 'R_BUSINESS')
+  const xz = (path, body = {}, code = 0) => req('/xiaozhiadmin/app/' + path, body, 'POST', code)
+  const d = c.devices.find((d) => d.patientId && c.conversations.some((r) => r.deviceId === d.id))
+  const p = c.patients.find((p) => p.id === d.patientId)
+  const pending = c.devices.find((item) => !item.patientId)
+  const release = { action: 'release', id: d.id }
+  const register = {
+    action: 'register',
+    mac: d.mac.toLowerCase().replaceAll(':', '-'),
+    alias: '新院音箱'
+  }
+  assert.ok(!c.platform && c.hospitalId === 1)
+  const history = c.conversations.filter((r) => r.deviceId === d.id)
+  assert.ok(history.length)
+  await req('devices/manage', release, 'PUT', 403)
+  await switchTo('R_CARE_ADMIN')
+  await req('devices/manage', release, 'PUT', 422)
+  const menus = await switchTo('R_BUSINESS_B')
+  assert.doesNotMatch(JSON.stringify(menus), /医院管理/)
+  const empty = await req('overview')
+  assert.equal(empty.hospitalId, 2)
+  assert.equal(empty.hospitals.length, 1)
+  for (const key of [
+    'devices',
+    'patients',
+    'prescriptions',
+    'plans',
+    'tasks',
+    'conversations',
+    'timeline'
+  ])
+    assert.deepEqual(empty[key], [])
+  assert.ok((await req('/core/user/index')).data.every((u) => u.dept_id === 2))
+  await req('/core/user/read?id=900', null, 'GET', 403)
+  await req('/core/user/update', { id: 900, dept_id: 2 }, 'PUT', 403)
+  await req('/core/user/initUserPassword', { id: 900, password: crypto.randomUUID() }, 'POST', 403)
+  await req('overview?viewHospitalId=1', null, 'GET', 403)
+  assert.deepEqual(await xz('device/list'), [])
+  assert.equal(await xz('patient/info', { patient_id: p.id }), null)
+  await xz('memory/list', { mac_address: d.mac }, 422)
+  await xz('message/send', { mac_address: d.mac, message_type: 'custom', content: '本地测试' }, 422)
+  await req('conversations/export', { ids: [history[0].id], patientId: p.id }, 'POST', 422)
+  await req('devices/manage', register, 'PUT', 422)
+  await req('devices/bind-code', { deviceId: pending.id, patientId: 0 }, 'POST', 422)
+  await req('devices/manage', { action: 'rename', id: pending.id, alias: '修改' }, 'PUT', 422)
+  await xz('patient/unbind', { id: p.id }, 422)
+  const person = {
+    name: p.name,
+    phone: p.phone,
+    age: p.age,
+    gender: p.gender,
+    rx: p.rx,
+    hospital_id: 1
+  }
+  await xz('patient/add', { ...person, devices: [pending.id], primary: pending.id }, 422)
+  const saved = await xz('patient/add', { ...person, devices: [], primary: 0 })
+  assert.equal(saved.patients.length, 1)
+  assert.equal(saved.patients[0].hospitalId, 2)
+  await req(
+    'devices/bind',
+    { patientId: saved.savedId, devices: [pending.id], primary: pending.id },
+    'PUT',
+    422
+  )
+  await switchTo('R_BUSINESS')
+  const after = await xz('patient/unbind', { id: p.id, revision: c.revision })
+  assert.equal(after.devices.find((item) => item.id === d.id).hospitalId, 1)
+  await req('devices/manage', release, 'PUT', 403)
+  await switchTo('R_CARE_ADMIN')
+  await req(
+    'devices/bind',
+    { patientId: saved.savedId, devices: [d.id], primary: d.id },
+    'PUT',
+    422
+  )
+  const released = await req('devices/manage', release)
+  assert.equal(released.devices.find((item) => item.id === d.id).hospitalId, 0)
+  await req('devices/manage', release, 'PUT', 422)
+  await switchTo('R_BUSINESS_B')
+  assert.equal((await req('overview')).revision, saved.revision)
+  assert.deepEqual(await xz('device/list'), [])
+  Object.assign(register, await req('devices/claim-ticket', { mac: register.mac }, 'POST'))
+  await switchTo('R_BUSINESS')
+  await req('devices/manage', register, 'PUT', 422)
+  await switchTo('R_BUSINESS_B')
+  const claimed = await req('devices/manage', register)
+  assert.equal(claimed.savedId, d.id)
+  assert.equal(claimed.devices[0].hospitalId, 2)
+  assert.deepEqual(claimed.devices[0].memories, [])
+  assert.deepEqual(claimed.devices[0].log, [])
+  assert.equal(claimed.devices[0].mini, false)
+  await req('devices/manage', register, 'PUT', 422)
+  await req('devices/manage', release, 'PUT', 403)
+  const bound = await req('devices/bind', {
+    patientId: saved.savedId,
+    devices: [d.id],
+    primary: d.id
+  })
+  assert.deepEqual(bound.conversations, [])
+  assert.equal(bound.devices[0].patientId, saved.savedId)
+  await switchTo('R_BUSINESS')
+  assert.ok(!(await req('overview')).devices.some((row) => row.id === d.id))
+  assert.deepEqual(
+    (await req('overview')).conversations.filter((r) => r.deviceId === d.id),
+    history
+  )
+  await switchTo('R_CARE_ADMIN')
+  assert.deepEqual(
+    (await req('overview?viewHospitalId=2')).patients.map((row) => row.id),
+    [saved.savedId]
+  )
+  assert.equal((await xz('device/overview', { view_hospital_id: 2 })).total, 1)
+})
+test('平台开通医院与独立账号，停用医院后禁止登录，医院账号无法提权或跨院开户', async (t) => {
+  const { req, switchTo } = await startCareServer(t, 'R_CARE_ADMIN')
+  const fields = { name: '测试医院', code: 'TEST', status: 1 }
+  const hospital = await req('/core/dept/save', fields, 'POST')
+  await req('/core/dept/save', fields, 'POST', 422)
+  const login = { username: 'testClinic', password: crypto.randomUUID().slice(0, 14) }
+  const form = { ...login, dept_id: hospital.id, role_ids: [802], realname: '测试管理员' }
+  const account = await req('/core/user/save', form, 'POST')
+  assert.ok(!('password' in account))
+  await switchTo(login)
+  const view = await req('overview')
+  assert.equal(view.hospitalId, hospital.id)
+  assert.deepEqual(view.staff, [form.realname])
+  await req('/core/user/save', { ...form, username: 'second', dept_id: 1 }, 'POST', 422)
+  await req('/core/user/save', { ...form, username: 'second', role_ids: [1] }, 'POST', 422)
+  await req('/core/dept/update', { ...fields, id: hospital.id, status: 2 }, 'PUT', 403)
+  const receipt = await req('devices/claim-ticket', { mac: 'A100BB22CCEE' }, 'POST')
+  const result = await req('devices/manage', {
+    ...receipt,
+    action: 'register',
+    mac: 'A100BB22CCEE',
+    alias: '新设备',
+    hospitalId: 1
+  })
+  assert.equal(result.devices[0].hospitalId, hospital.id)
+  await switchTo('R_CARE_ADMIN')
+  await req('/core/dept/destroy', { ids: [hospital.id] }, 'DELETE', 422)
+  await req('/core/dept/update', { id: hospital.id, status: 2 })
+  await req('/core/login', { ...login, code: '1234', uuid: 'mock-captcha' }, 'POST', 403)
+  await req('/core/dept/update', { id: hospital.id, status: 1 })
+  await switchTo(login)
+  assert.equal((await req('overview')).devices.length, 1)
+})
+
+test('两院同时添加设备互不阻塞，同一台设备只能被一方领取', async (t) => {
+  const { req, switchTo, c } = await startCareServer(t, 'R_BUSINESS')
+  const register = async (mac) => ({
+    action: 'register',
+    alias: '新音箱',
+    mac,
+    ...(await req('devices/claim-ticket', { mac }, 'POST'))
+  })
+  const first = await register('DE0011223344')
+  await switchTo('R_BUSINESS_B')
+  const same = await register(first.mac)
+  const other = await register('DE0011223355')
+  await switchTo('R_BUSINESS')
+  const initial = await req('devices/manage', first)
+  assert.equal(initial.devices.length, c.devices.length + 1)
+  await switchTo('R_BUSINESS_B')
+  await req('devices/manage', { ...same, revision: c.revision }, 'PUT', 422)
+  const result = await req('devices/manage', { ...other, revision: c.revision })
+  assert.equal(result.devices.length, 1)
+  assert.equal(result.devices[0].mac, 'DE:00:11:22:33:55')
+  await switchTo('R_CARE_ADMIN')
+  await req('overview')
+  await req('devices/manage', { action: 'release', id: initial.savedId })
+  await switchTo('R_BUSINESS_B')
+  await req('overview')
+  await req('devices/manage', same, 'PUT', 422)
 })

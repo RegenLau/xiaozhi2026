@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="visible"
-    :title="dialogType === 'add' ? '新增用户' : '编辑用户'"
+    :title="dialogType === 'add' ? '新增账号' : '编辑账号'"
     width="800px"
     align-center
     :close-on-click-modal="false"
@@ -51,7 +51,7 @@
 
       <el-row>
         <el-col :span="12">
-          <el-form-item label="部门" prop="dept_id">
+          <el-form-item label="所属医院" prop="dept_id">
             <el-tree-select
               v-model="formData.dept_id"
               :data="optionData.deptData"
@@ -118,7 +118,7 @@
     <template #footer>
       <div class="dialog-footer">
         <el-button @click="handleClose">取消</el-button>
-        <el-button type="primary" @click="handleSubmit">提交</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">提交</el-button>
       </div>
     </template>
   </el-dialog>
@@ -134,6 +134,7 @@
   interface Props {
     modelValue: boolean
     dialogType: string
+    hospitalId?: number
     data?: Record<string, any>
   }
 
@@ -188,7 +189,8 @@
       { min: 6, max: 20, message: '长度在 6 到 20 个字符', trigger: 'blur' },
       { validator: validatePasswordConfirm, trigger: 'blur' }
     ],
-    dept_id: [{ required: true, message: '请选择部门', trigger: 'change' }],
+    realname: [{ required: true, message: '请输入真实姓名', trigger: 'blur' }],
+    dept_id: [{ required: true, message: '请选择所属医院', trigger: 'change' }],
     role_ids: [{ required: true, message: '请选择角色', trigger: 'blur' }]
   }
 
@@ -200,7 +202,7 @@
     password: '',
     password_confirm: '',
     realname: '',
-    dept_id: '',
+    dept_id: '' as string | number,
     phone: '',
     email: '',
     role_ids: [],
@@ -230,9 +232,11 @@
   const initPage = async () => {
     // 先重置为初始值
     Object.assign(formData, initialFormData)
-    // 部门数据
+    // 所属医院数据
     const deptData = await deptApi.accessDept()
-    optionData.deptData = deptData
+    optionData.deptData = deptData.map((h) => ({ ...h, disabled: h.status !== 1 }))
+    if (props.dialogType === 'add')
+      formData.dept_id = props.hospitalId || (deptData.length === 1 ? Number(deptData[0].id) : '')
     // 角色数据
     const roleData = await roleApi.accessRole()
     optionData.roleList = roleData
@@ -280,11 +284,12 @@
   /**
    * 提交表单
    */
+  const submitting = ref(false)
   const handleSubmit = async () => {
-    if (!formRef.value) return
-
+    if (submitting.value || !formRef.value || !(await formRef.value.validate().catch(() => false)))
+      return
+    submitting.value = true
     try {
-      await formRef.value.validate()
       if (props.dialogType === 'add') {
         await api.save(formData)
         ElMessage.success('新增成功')
@@ -294,8 +299,8 @@
       }
       emit('success')
       handleClose()
-    } catch (error) {
-      console.log('表单验证失败:', error)
+    } finally {
+      submitting.value = false
     }
   }
 </script>

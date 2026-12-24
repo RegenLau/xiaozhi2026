@@ -1,5 +1,5 @@
 import express from 'express'
-import { registerCare, changeStaff } from './care.js'
+import { registerCare, changeStaff, advanceRevision } from './care.js'
 import { setupPreview, carePermissions } from './care-access.js'
 import { createInitialState } from './fixtures.js'
 import {
@@ -42,6 +42,8 @@ function withoutColumns(row) {
 
 function registerCrud(app, basePath, rows, options = {}) {
   const {
+    visible = () => true,
+    allocateId = () => nextId(rows),
     fields = ['name', 'code'],
     tree = false,
     defaults = {},
@@ -51,7 +53,10 @@ function registerCrud(app, basePath, rows, options = {}) {
   } = options
 
   app.get(`${basePath}/index`, (req, res) => {
-    const filtered = sortRows(filterRows(rows.map(decorate), req.query, fields), req.query)
+    const filtered = sortRows(
+      filterRows(rows.filter((row) => visible(req, row)).map(decorate), req.query, fields),
+      req.query
+    )
     if (tree) {
       res.json(
         success(
@@ -72,7 +77,7 @@ function registerCrud(app, basePath, rows, options = {}) {
   })
 
   app.get(`${basePath}/read`, (req, res) => {
-    const row = rows.find((item) => Number(item.id) === Number(req.query.id))
+    const row = rows.find((item) => visible(req, item) && Number(item.id) === Number(req.query.id))
     res.json(row ? success(decorate(row)) : failure(404, '数据不存在'))
   })
 
@@ -81,7 +86,7 @@ function registerCrud(app, basePath, rows, options = {}) {
     const row = beforeSave({
       ...defaults,
       ...requestData(req),
-      id: nextId(rows),
+      id: allocateId(),
       create_time: now,
       update_time: now
     })
@@ -225,6 +230,8 @@ export function createApp() {
     res.json(success({ result: 1, uuid: 'mock-captcha', image: captchaImage(), carePreview: true }))
   })
 
+  state.passwords = new Map()
+  const preview = setupPreview(app, state, routeMenuTree)
   app.post('/core/login', (req, res) => {
     const { username, password, code, uuid } = requestData(req)
     if (uuid !== 'mock-captcha' || code !== '1234') {
@@ -245,7 +252,6 @@ export function createApp() {
     )
   })
 
-  const preview = setupPreview(app, state, routeMenuTree)
   app.use(asyncRoutePrefixes, preview)
   app.use(asyncRoutePrefixes, (req, res, next) => {
     if (req.carePreview) return next()
@@ -254,6 +260,18 @@ export function createApp() {
     if (headerToken !== `Bearer ${ACCESS_TOKEN}` && queryToken !== ACCESS_TOKEN) {
       res.json(failure(401, '登录状态已过期，请重新登录'))
       return
+    }
+    req.platform = true
+    req.accountId = 1
+    next()
+  })
+  app.use(['/app/care', '/xiaozhiadmin/app'], (req, res, next) => {
+    const value = req.query.viewHospitalId ?? req.body?.view_hospital_id ?? req.body?.viewHospitalId
+    if (value) {
+      const id = Number(value)
+      if (!req.platform && id !== req.hospitalId) return res.json(failure(403, '无权访问该医院'))
+      if (!state.depts.some((h) => h.id === id)) return res.json(failure(422, '医院不存在'))
+      req.hospitalId = id
     }
     next()
   })
@@ -285,6 +303,18 @@ export function createApp() {
 
   app.post('/core/user/modifyPassword', (req, res) => {
     const { oldPassword, newPassword, confirmPassword } = requestData(req)
+    if (!req.platform) {
+      if (
+        !oldPassword ||
+        state.passwords.get(req.accountId) !== oldPassword ||
+        !newPassword ||
+        newPassword.length < 6 ||
+        newPassword !== confirmPassword
+      )
+        return res.json(failure(422, '请核对当前密码和新密码'))
+      state.passwords.set(req.accountId, newPassword)
+      return res.json(success({}, '密码修改成功'))
+    }
     if (oldPassword !== '123456') {
       res.json(failure(422, '当前密码不正确'))
       return
@@ -343,59 +373,116 @@ export function createApp() {
     res.json(success(paginate(rows, req.query)))
   })
 
-  app.post('/core/user/transfer', (req, res) => changeStaff(state, req, res))
+  const visibleUser = (req, u) =>
+    (req.platform || req.hospitalId === u.dept_id) &&
+    (!req.query.dept_id || Number(req.query.dept_id) === u.dept_id)
+  const accountRoles = () => state.roles.filter((r) => r.id >= 801 && r.status === 1)
   app.use('/core/user', (req, res, next) => {
+    const b = requestData(req)
+    const reject = (message) => res.json(failure(422, message))
+    const add = req.path === '/save'
+    const remove = req.path === '/destroy'
+    const ids = normalizeIds((remove ? (b.ids ?? b.id) : b.id) ?? [])
+    const targets = state.users.filter((u) => ids.includes(u.id))
+    if (!add && !remove && req.path !== '/index' && ids.length !== 1) return reject('请选择账号')
+    if (
+      !add &&
+      (targets.some((u) => u.id === 1 || !visibleUser(req, u)) || ids.length !== targets.length)
+    )
+      return res.json(failure(403, '无权管理该账号'))
     if (!['/save', '/update', '/destroy'].includes(req.path)) return next()
-    const b = req.body || {}
-    const ids = normalizeIds(b.ids || b.id)
-    const staff = state.users.filter((u) => ids.includes(u.id) && u.role_ids.includes(801))
-    if (req.path !== '/destroy' && (b.role_ids || []).map(Number).includes(801)) {
+    if (!add && (!ids.length || ids.includes(req.accountId)))
+      return reject('不能在此修改自己的账号')
+    if (!remove) {
+      const data = { ...(!add && targets[0]), ...b }
+      const hospital = state.depts.find((h) => h.id === Number(data.dept_id))
       if (
-        !b.realname?.trim() ||
+        !hospital ||
+        (!req.platform && hospital.id !== req.hospitalId) ||
+        (add && hospital.status !== 1)
+      )
+        return reject('请选择有效的所属医院')
+      const roles = normalizeIds(data.role_ids)
+      if (!roles.length || roles.some((id) => !accountRoles().some((r) => r.id === id)))
+        return reject('请选择有效的医院角色')
+      const username = String(data.username || '').trim()
+      const realname = String(data.realname || '').trim()
+      if (
+        !realname ||
+        username.length < 2 ||
+        state.users.some((u) => (add || u !== targets[0]) && u.username === username)
+      )
+        return reject('请填写姓名和不重复的账号')
+      if (
         state.users.some(
-          (u) =>
-            u.id !== Number(b.id) && u.role_ids.includes(801) && u.realname === b.realname.trim()
+          (u) => (add || u !== targets[0]) && u.dept_id === hospital.id && u.realname === realname
         )
       )
-        return res.json(failure(422, '请填写不重复的药师姓名'))
-      b.realname = b.realname.trim()
+        return reject('本院已有同名账号，请补充姓名标识')
+      if (add && (typeof b.password !== 'string' || b.password.length < 6))
+        return reject('请填写至少 6 位密码')
+      Object.assign(req.body, {
+        username,
+        realname,
+        dept_id: hospital.id,
+        role_ids: roles,
+        status: Number(data.status ?? 1)
+      })
     }
-    for (const u of staff) {
+    for (const u of add ? [] : targets) {
       if (
-        req.path === '/destroy' ||
-        (b.status != null && Number(b.status) !== 1) ||
-        (b.role_ids && !b.role_ids.map(Number).includes(801)) ||
-        (b.realname && b.realname !== u.realname)
-      ) {
-        if (state.care.patients.some((p) => !p.deleted && p.pharmacist === u.realname))
-          return res.json(failure(422, '请先在患者档案中变更管理药师'))
-      }
+        (remove ||
+          req.body.dept_id !== u.dept_id ||
+          req.body.status !== 1 ||
+          req.body.realname !== u.realname ||
+          !req.body.role_ids.some((id) => [801, 802].includes(id))) &&
+        state.care.patients.some(
+          (p) => !p.deleted && p.hospitalId === u.dept_id && p.pharmacist === u.realname
+        )
+      )
+        return reject('请先在患者档案中变更管理药师')
     }
+    for (const u of add ? [] : targets) {
+      state.revokeAccount(u.id)
+      if (remove) state.passwords.delete(u.id)
+    }
+    advanceRevision(state.care, req.hospitalId)
     next()
   })
+  app.post('/core/user/transfer', (req, res) => changeStaff(state, req, res))
+  let nextAccountId = nextId(state.users)
   registerCrud(app, '/core/user', state.users, {
+    allocateId: () => nextAccountId++,
+    visible: visibleUser,
     fields: ['username', 'realname', 'phone', 'email'],
-    defaults: {
-      avatar: '',
-      realname: '',
-      phone: '',
-      email: '',
-      dept_id: 1,
-      role_ids: [2],
-      post_ids: [],
-      gender: '3',
-      dashboard: 'work',
-      status: 1,
-      remark: '',
-      login_time: ''
-    },
     decorate: (row) => enrichUser(state, row),
-    beforeSave: (row) => ({
-      ...row,
-      dept_id: Number(row.dept_id) || 1,
-      role_ids: (row.role_ids ?? row.roleList ?? [2]).map((item) => Number(item.id ?? item)),
-      post_ids: (row.post_ids ?? row.postList ?? []).map((item) => Number(item.id ?? item))
-    })
+    beforeSave: (row) => {
+      if (row.password) state.passwords.set(Number(row.id), row.password)
+      const data = Object.fromEntries(
+        [
+          'avatar',
+          'username',
+          'realname',
+          'phone',
+          'email',
+          'gender',
+          'dashboard',
+          'status',
+          'remark',
+          'login_time',
+          'create_time',
+          'update_time'
+        ].map((k) => [k, row[k] ?? ''])
+      )
+      return {
+        ...data,
+        id: Number(row.id),
+        dept_id: row.dept_id,
+        role_ids: row.role_ids,
+        post_ids: normalizeIds(row.post_ids ?? []),
+        dashboard: row.dashboard || 'work'
+      }
+    }
   })
 
   app.post('/core/user/setHomePage', (req, res) => {
@@ -403,9 +490,14 @@ export function createApp() {
     if (user) user.dashboard = req.body?.dashboard || 'work'
     res.json(success({}, '工作台已更新'))
   })
-  app.post('/core/user/initUserPassword', (req, res) =>
-    res.json(success({}, '密码已重置为 123456'))
-  )
+  app.post('/core/user/initUserPassword', (req, res) => {
+    const { id, password } = requestData(req)
+    if (!id || typeof password !== 'string' || password.length < 6)
+      return res.json(failure(422, '请检查账号和密码'))
+    state.passwords.set(Number(id), password)
+    state.revokeAccount(Number(id))
+    res.json(success({}, '密码已修改'))
+  })
   app.post('/core/user/clearCache', (req, res) => res.json(success({}, '用户缓存已清理')))
 
   registerCrud(app, '/core/role', state.roles, {
@@ -413,7 +505,7 @@ export function createApp() {
     defaults: { level: 10, remark: '', sort: 100, status: 1 }
   })
   app.get('/core/role/accessRole', (req, res) =>
-    res.json(success(state.roles.map((row) => ({ ...row, label: row.name, value: row.id }))))
+    res.json(success(accountRoles().map((row) => ({ ...row, label: row.name, value: row.id }))))
   )
   app.get('/core/role/getMenuByRole', (req, res) => {
     const ids = state.roleMenuIds.get(Number(req.query.id)) ?? []
@@ -441,7 +533,7 @@ export function createApp() {
     res.json(success(state.depts.filter((dept) => ids.includes(dept.id))))
   })
   app.post('/core/role/dataPermission', (req, res) => {
-    if (req.carePreview && req.body.care_scope) {
+    if (req.body.care_scope) {
       const row = state.roles.find((r) => r.id === Number(req.body.id))
       if (
         !row ||
@@ -450,29 +542,65 @@ export function createApp() {
       )
         return res.json(failure(422, '请选择有效角色和数据范围'))
       row.care_scope = req.body.care_scope
-      state.care.revision++
+      advanceRevision(state.care)
       return res.json(success({}, '数据范围已保存'))
     }
     state.roleDeptIds.set(Number(req.body?.id), normalizeIds(req.body?.dept_ids))
     res.json(success({}, '数据权限已保存'))
   })
 
+  app.use('/core/dept', (req, res, next) => {
+    const b = requestData(req)
+    if (req.path === '/destroy') {
+      const ids = normalizeIds(b.ids ?? b.id)
+      if (
+        state.users.some((u) => ids.includes(u.dept_id)) ||
+        state.care.devices.some((d) => ids.includes(d.hospitalId)) ||
+        state.care.patients.some((p) => ids.includes(p.hospitalId))
+      )
+        return res.json(failure(422, '医院已有关联数据，请改用停用'))
+    }
+    if (['/save', '/update'].includes(req.path)) {
+      const add = req.path === '/save'
+      const data = { ...(!add && state.depts.find((h) => h.id === Number(b.id))), ...b }
+      const name = String(data.name || '').trim(),
+        code = String(data.code || '')
+          .trim()
+          .toUpperCase()
+      if (
+        !name ||
+        !code ||
+        state.depts.some(
+          (h) => (add || h.id !== Number(b.id)) && (h.code === code || h.name === name)
+        )
+      )
+        return res.json(failure(422, '请填写不重复的医院名称和编码'))
+      Object.assign(req.body, { name, code, status: Number(data.status ?? 1) })
+      if (!add && req.body.status !== 1)
+        for (const u of state.users.filter((u) => u.dept_id === Number(b.id)))
+          state.revokeAccount(u.id)
+      advanceRevision(state.care)
+    }
+    next()
+  })
   registerCrud(app, '/core/dept', state.depts, {
-    fields: ['name', 'code'],
     tree: true,
-    defaults: { parent_id: 0, leader_id: 1, remark: '', sort: 100, status: 1 },
-    beforeSave: (row) => ({
-      ...row,
-      parent_id: Number(row.parent_id) || 0,
-      leader_id: Number(row.leader_id) || 1,
-      leader: {
-        id: Number(row.leader_id) || 1,
-        username: Number(row.leader_id) === 1 ? 'admin' : `user${row.leader_id}`
-      }
+    beforeSave: (row) => ({ ...row, id: Number(row.id), parent_id: 0 }),
+    decorate: (h) => ({
+      ...h,
+      accountCount: state.users.filter((u) => u.dept_id === h.id).length,
+      patientCount: state.care.patients.filter((p) => !p.deleted && p.hospitalId === h.id).length,
+      deviceCount: state.care.devices.filter((d) => d.hospitalId === h.id).length
     })
   })
   app.get('/core/dept/accessDept', (req, res) =>
-    res.json(success(toTree(state.depts, 0, (row) => ({ ...row, label: row.name, value: row.id }))))
+    res.json(
+      success(
+        state.depts
+          .filter((h) => req.platform || h.id === req.hospitalId)
+          .map((h) => ({ id: h.id, label: h.name, value: h.id, status: h.status }))
+      )
+    )
   )
 
   registerCrud(app, '/core/post', state.posts, {
