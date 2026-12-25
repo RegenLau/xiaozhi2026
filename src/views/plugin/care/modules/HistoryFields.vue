@@ -1,5 +1,5 @@
 <template>
-  <ElForm label-position="top">
+  <ElForm label-position="top" :class="{ 'history-columns': columns }">
     <ElFormItem v-for="(label, key) in labels" :key="key" :label="label">
       <div class="choices">
         <ElCheckTag
@@ -21,6 +21,7 @@
   </ElForm>
 </template>
 <script setup lang="ts">
+  defineProps<{ columns?: boolean }>()
   const history = defineModel<string>('history', { required: true })
   const allergy = defineModel<string>('allergy', { required: true })
   const fields = reactive({ history, allergy })
@@ -48,5 +49,22 @@
     flex-wrap: wrap;
     gap: 8px;
     margin: 0 0 8px;
+  }
+
+  .history-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
+  }
+
+  .history-columns :deep(.el-form-item) {
+    margin-bottom: 0;
+  }
+
+  @media (width <= 740px) {
+    .history-columns {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
   }
 </style>

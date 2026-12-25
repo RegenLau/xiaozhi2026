@@ -70,15 +70,17 @@
               ></ElFormItem
             >
             <ElFormItem label="年龄" required>
-              <ElInputNumber
-                v-model="form.age"
-                :min="0"
-                :max="120"
-                :precision="0"
-                placeholder="年龄"
-                controls-position="right"
-              />
-              岁
+              <div class="age-field">
+                <ElInputNumber
+                  v-model="form.age"
+                  :min="0"
+                  :max="120"
+                  :precision="0"
+                  placeholder="年龄"
+                  controls-position="right"
+                />
+                <span>岁</span>
+              </div>
             </ElFormItem>
           </ElForm>
           <div v-if="similar.length" class="xz-callout">
@@ -104,33 +106,67 @@
                 ><ElOption v-for="s in state.staff" :key="s" :value="s" /></ElSelect
             ></ElFormItem>
           </ElForm>
-          <ElCollapse v-model="expanded">
-            <ElCollapseItem name="more" title="病史与过敏">
-              <HistoryFields v-model:history="form.history" v-model:allergy="form.allergy" />
-              <ElCheckbox v-model="form.focus">设为重点关注</ElCheckbox>
-            </ElCollapseItem>
-            <ElCollapseItem
-              name="family"
-              :title="'联系人' + (form.family.length ? ' · ' + form.family.length + ' 人' : '')"
-            >
-              <div v-for="(f, i) in form.family" :key="i" class="xz-line family mb-2">
-                <ElInput v-model.trim="f.name" maxlength="24" placeholder="联系人姓名" /><ElInput
-                  v-model.trim="f.relation"
-                  maxlength="12"
-                  placeholder="与患者关系"
-                />
-                <ElInput v-model.trim="f.phone" maxlength="11" placeholder="联系人手机号" />
-                <ElButton link type="danger" @click="removeFamily(i)">移除</ElButton>
+          <section class="intake-section">
+            <div class="xz-split section-head">
+              <div class="section-title">
+                <h3>病史与过敏</h3>
+                <span class="section-hint">选填，可点选常见标签快速录入</span>
               </div>
-              <ElButton plain type="primary" @click="addFamily">新增联系人</ElButton>
-            </ElCollapseItem>
-            <ElCollapseItem title="生活作息" name="routine"
-              ><RoutineFields v-model="form.routine"
-            /></ElCollapseItem>
-          </ElCollapse>
+              <ElCheckbox v-model="form.focus">设为重点关注</ElCheckbox>
+            </div>
+            <HistoryFields v-model:history="form.history" v-model:allergy="form.allergy" columns />
+          </section>
+
+          <section ref="familySection" class="intake-section">
+            <div class="xz-split section-head">
+              <div class="section-title">
+                <h3>家属联系人</h3>
+                <span v-if="form.family.length" class="xz-count">{{ form.family.length }}</span>
+                <span v-else class="section-hint">选填，用于异常提醒与家属联络</span>
+              </div>
+              <ElButton plain type="primary" :icon="Plus" @click="addFamily">新增联系人</ElButton>
+            </div>
+            <div v-if="form.family.length" class="family-list">
+              <div v-for="(f, i) in form.family" :key="i" class="family-row">
+                <ElInput v-model.trim="f.name" maxlength="24" placeholder="联系人姓名" />
+                <ElSelect
+                  v-model="f.relation"
+                  filterable
+                  allow-create
+                  default-first-option
+                  placeholder="与患者关系"
+                >
+                  <ElOption
+                    v-for="r in ['儿子', '女儿', '配偶', '父母', '其他']"
+                    :key="r"
+                    :value="r"
+                  />
+                </ElSelect>
+                <ElInput v-model.trim="f.phone" maxlength="11" placeholder="联系人手机号" />
+                <div class="xz-line family-ops">
+                  <span v-if="f.primary" class="xz-tag blue">主要联系人</span>
+                  <ElButton v-else link type="primary" @click="chooseMain(i)">设为主要</ElButton>
+                  <ElButton link type="danger" @click="removeFamily(i)">移除</ElButton>
+                </div>
+              </div>
+            </div>
+            <p v-else class="family-empty">暂未添加家属联系人，可点击右上角「新增联系人」补充</p>
+          </section>
+
+          <section ref="routineSection" class="intake-section">
+            <div class="xz-split section-head">
+              <div class="section-title">
+                <h3>生活作息</h3>
+                <span class="section-hint">用于自动推算下一步餐前 / 餐后用药提醒时间</span>
+              </div>
+            </div>
+            <div class="routine-band">
+              <RoutineFields v-model="form.routine" />
+            </div>
+          </section>
         </template>
         <template v-else-if="current === 'plan'">
-          <b>{{ [form.name, rx].filter(Boolean).join(' · ') }}</b>
+          <b>{{ form.name }}</b>
           <IntakePlan
             v-model:meds="meds"
             v-model:plan="plan"
@@ -194,7 +230,7 @@
   </ElDialog>
 </template>
 <script setup lang="ts">
-  import { Check } from '@element-plus/icons-vue'
+  import { Check, Plus } from '@element-plus/icons-vue'
   import { ElMessage } from 'element-plus'
   import type { Family, IntakeRecognition, Person, RxDetails } from '../api'
   import { useCare, deviceName, maskPhone, confirmAction, drugKey, slotTime } from '../model'
@@ -216,7 +252,8 @@
   ].filter((s) => can(803) || (s.key !== 'prescription' && s.key !== 'plan'))
   const step = ref(0),
     content = ref<HTMLElement>(),
-    expanded = ref<string[]>([])
+    familySection = ref<HTMLElement>(),
+    routineSection = ref<HTMLElement>()
   const current = computed(() => steps[step.value].key)
   const nextLabel = computed(() => {
     if (current.value === 'prescription')
@@ -357,11 +394,11 @@
       form.family.some((f) => !f.name || !f.relation || !/^1\d{10}$/.test(f.phone)) ||
       new Set(form.family.map((f) => f.phone)).size !== form.family.length
     ) {
-      expanded.value = ['family']
+      familySection.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return '请确认联系人姓名、关系和手机号，手机号不能重复'
     }
     if (form.routine.some((t, i) => !t || (i > 0 && t <= form.routine[i - 1]))) {
-      expanded.value = ['routine']
+      routineSection.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return '请按时间顺序设置早餐、午餐、晚餐和睡眠时间'
     }
   }
@@ -584,24 +621,80 @@
   }
 
   .patient-form {
-    column-gap: 30px;
+    column-gap: 28px;
   }
 
-  .birth {
-    width: 100%;
+  .age-field {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
   }
 
-  .birth :deep(.el-input-number) {
-    max-width: 117px;
+  .intake-section {
+    padding-top: 18px;
+    margin-top: 18px;
+    border-top: 1px solid var(--xz-line);
   }
 
-  .birth :deep(.el-date-editor) {
-    flex: 1;
-    min-width: 0;
+  .section-head {
+    flex-wrap: wrap;
+    margin-bottom: 12px;
   }
 
-  .family :deep(.el-input) {
-    max-width: 210px;
+  .section-title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .section-title h3 {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+    color: var(--xz-ink);
+  }
+
+  .section-hint {
+    font-size: 12px;
+    color: var(--xz-soft);
+  }
+
+  .family-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .family-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) minmax(110px, 0.9fr) minmax(150px, 1.15fr) auto;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .family-ops {
+    gap: 10px;
+    white-space: nowrap;
+  }
+
+  .family-empty {
+    padding: 12px 16px;
+    font-size: 13px;
+    color: var(--xz-soft);
+    background: var(--xz-pale);
+    border: 1px dashed var(--xz-line);
+    border-radius: 8px;
+  }
+
+  .routine-band {
+    padding: 12px 16px 14px;
+    background: var(--xz-pale);
+    border-radius: 8px;
+  }
+
+  .routine-band :deep(.xz-routine) {
+    margin: 0;
   }
 
   @media (width <= 740px) {
@@ -625,7 +718,19 @@
       grid-template-columns: 1fr;
     }
 
-    .family,
+    .family-row {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .family-ops {
+      grid-column: 1 / -1;
+      justify-content: flex-end;
+    }
+
+    .routine-band :deep(.xz-routine) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .intake-foot {
       flex-wrap: wrap;
     }

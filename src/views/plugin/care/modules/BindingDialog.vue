@@ -20,16 +20,28 @@
         <small>此音箱将停止接收该患者的提醒，小程序关联与记忆不会转给下一位患者。</small>
       </template>
       <template v-else>
-        <b v-if="ui.bindId">{{ [person(id)?.name, person(id)?.rx].filter(Boolean).join(' · ') }}</b>
+        <div v-if="ui.bindId" class="xz-line">
+          <b>{{ person(id)?.name }}</b>
+          <span v-if="state.platform && targetHospital" class="xz-muted">{{ targetHospital }}</span>
+        </div>
         <template v-else>
-          <b>{{ device(ui.preselected)?.code }}</b>
+          <div class="xz-line">
+            <b>{{ device(ui.preselected)?.code }}</b>
+            <span v-if="state.platform && targetHospital" class="xz-muted">{{
+              targetHospital
+            }}</span>
+          </div>
           <ElSelect
             :model-value="id || undefined"
             filterable
             default-first-option
             aria-label="选择患者"
-            placeholder="选择未分配设备的患者"
-            no-data-text="暂无未分配设备的患者"
+            placeholder="选择本院未分配设备的患者"
+            :no-data-text="
+              state.platform && targetHospital
+                ? `「${targetHospital}」暂无未分配设备的患者`
+                : '暂无未分配设备的患者'
+            "
             class="mt-3"
             @change="id = $event"
           >
@@ -40,7 +52,7 @@
               )"
               :key="p.id"
               :value="p.id"
-              :label="[p.name, p.rx].filter(Boolean).join(' · ')"
+              :label="[p.name, p.phone ? maskPhone(p.phone) : p.code].filter(Boolean).join(' · ')"
             />
           </ElSelect>
         </template>
@@ -60,11 +72,15 @@
   </ElDialog>
 </template>
 <script setup lang="ts">
-  import { useCare } from '../model'
+  import { maskPhone, useCare } from '../model'
   import EquipmentSelect from './EquipmentSelect.vue'
-  const { ui, state, person, device, busy, save, primary } = useCare()
+  const { ui, state, person, device, hospitalName, busy, save, primary } = useCare()
   const id = ref(ui.bindId)
   const original = primary(ui.bindId)
+  const targetHospital = computed(() => {
+    const hospitalId = ui.bindId ? person(id.value)?.hospitalId : device(ui.preselected)?.hospitalId
+    return hospitalId ? hospitalName(hospitalId) : ''
+  })
   const form = ref({ primary: ui.preselected, devices: ui.preselected ? [ui.preselected] : [] })
   async function submit() {
     const saved = original

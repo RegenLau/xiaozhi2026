@@ -16,7 +16,7 @@
       :disabled="locked"
       :model-value="model.primary || undefined"
       placeholder="扫描设备码、输入设备编号或 MAC，或选择待分配的音箱"
-      no-data-text="暂无可分配的音箱"
+      :no-data-text="emptyText"
       filterable
       default-first-option
       clearable
@@ -30,7 +30,8 @@
         :value="d.id"
       />
     </ElSelect>
-    <p v-if="model.primary && !device(model.primary)?.online" class="xz-warn"
+    <p v-if="!locked && !options.length" class="xz-warn">{{ emptyHint }}</p>
+    <p v-else-if="model.primary && !device(model.primary)?.online" class="xz-warn"
       >音箱离线，恢复连接后才能同步提醒。</p
     >
     <p v-else-if="!model.primary && !patientId" class="xz-hint"
@@ -64,19 +65,46 @@
   import { availableForIntake, useCare } from '../model'
   const props = defineProps<{ patientId: number; lockedIds?: number[] }>()
   const model = defineModel<{ primary: number; devices: number[] }>({ required: true })
-  const { state, device, person } = useCare()
+  const { state, device, person, hospitalName } = useCare()
   const canReadImage = 'BarcodeDetector' in window
   const locked = computed(
     () => !!model.value.primary && props.lockedIds?.includes(model.value.primary)
+  )
+  const targetHospitalId = computed(
+    () => person(props.patientId)?.hospitalId || state.value.hospitalId
+  )
+  const targetHospital = computed(() =>
+    targetHospitalId.value ? hospitalName(targetHospitalId.value) : ''
   )
   const options = computed(() =>
     state.value.devices.filter(
       (d) =>
         d.hospitalId &&
-        d.hospitalId === (person(props.patientId)?.hospitalId || state.value.hospitalId) &&
+        d.hospitalId === targetHospitalId.value &&
         (props.patientId ? !d.patientId || d.patientId === props.patientId : availableForIntake(d))
     )
   )
+  const hasMiniOnly = computed(
+    () =>
+      !props.patientId &&
+      !options.value.length &&
+      state.value.devices.some(
+        (d) => d.hospitalId && d.hospitalId === targetHospitalId.value && !d.patientId && d.mini
+      )
+  )
+  const emptyText = computed(() =>
+    state.value.platform && targetHospital.value
+      ? `「${targetHospital.value}」暂无可分配的音箱`
+      : '暂无可分配的音箱'
+  )
+  const emptyHint = computed(() => {
+    if (hasMiniOnly.value)
+      return '建档仅可选择未绑定小程序的本院待分配音箱，可先完成建档后再从患者详情分配。'
+    const suffix = !props.patientId ? '，或先完成建档后再分配。' : '。'
+    if (state.value.platform && targetHospital.value)
+      return `「${targetHospital.value}」暂无可分配的音箱。设备仅支持分配给同院患者，可先在设备管理为该院添加设备${suffix}`
+    return `本院暂无可分配的音箱，请先在设备管理添加设备${suffix}`
+  })
   const file = ref<HTMLInputElement>(),
     camera = ref(false),
     error = ref('')
