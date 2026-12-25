@@ -71,6 +71,21 @@ type Origin = {
   scroll: number
 }
 const trail = new Map<string, Origin>()
+let trailSeq = 0
+// crypto.randomUUID 仅在安全上下文可用，局域网 HTTP 需降级生成本地导航键。
+function createTrailKey() {
+  if (typeof crypto !== 'undefined') {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+    if (typeof crypto.getRandomValues === 'function') {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    }
+  }
+  return `${Date.now().toString(36)}-${(++trailSeq).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
 function scrollContainer() {
   const main = document.getElementById('app-main')
   return main && getComputedStyle(main).overflowY !== 'visible' ? main : document.scrollingElement
@@ -323,7 +338,7 @@ export function useCarePage() {
       ui.deviceDetail = false
       ui.service = ''
     }
-    const key = crypto.randomUUID()
+    const key = createTrailKey()
     if (trail.size > 60) trail.delete(trail.keys().next().value!)
     const url = router.resolve({
       path: route.path,
