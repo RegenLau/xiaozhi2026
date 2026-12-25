@@ -8,35 +8,83 @@
     size="min(510px,95vw)"
     destroy-on-close
   >
-    <div class="xz-body">
-      <div class="xz-line"
-        ><b class="xz-big">{{ detail.alias }}</b
-        ><span :class="['xz-dot', detail.online ? 'green' : 'orange']">{{
+    <div class="xz-body device-detail">
+      <div class="xz-split device-head">
+        <b class="device-name">{{ detail.alias }}</b>
+        <span :class="['xz-dot', detail.online ? 'green' : 'orange']">{{
           detail.online ? '在线' : '离线'
-        }}</span></div
-      >
-      <dl class="xz-facts">
-        <template v-if="state.platform"
-          ><dt>所属医院</dt><dd>{{ hospitalName(detail.hospitalId) }}</dd></template
-        ><dt>设备编号</dt><dd>{{ detail.code }}</dd
-        ><dt>MAC 地址</dt><dd>{{ detail.mac }}</dd
-        ><dt>绑定患者</dt
-        ><dd>{{ person(detail.patientId)?.name || (detail.hospitalId ? '待分配' : '—') }}</dd>
-        <dt>小程序绑定</dt>
-        <dd>
-          <MiniBinding v-if="detail.patientId" :bound="detail.mini" />
-          <template v-else>{{ detail.mini ? '已绑定' : '未绑定' }}</template>
-        </dd>
-        <dt>分配日期</dt><dd>{{ detail.bound || '—' }}</dd> <dt>电量</dt
-        ><dd>{{ detail.battery == null ? '—' : detail.battery + '%' }}</dd
-        ><dt>WiFi 状态</dt><dd>{{ detail.wifi }}</dd> <dt>固件版本</dt><dd>{{ detail.version }}</dd
-        ><dt>最后活跃</dt><dd>{{ detail.heartbeat }}</dd>
-      </dl>
-      <div v-if="detail.hospitalId" class="xz-line">
-        <ElButton type="primary" plain @click="ui.testDevice = detail.id">测试</ElButton>
-        <ElButton @click="ui.memoryDevice = detail.id">设备记忆体</ElButton>
+        }}</span>
       </div>
-      <p v-if="detail.lastAction" class="xz-hint">{{ detail.lastAction }}</p>
+
+      <section class="device-group">
+        <h3>基本信息</h3>
+        <dl class="device-grid">
+          <div>
+            <dt>设备编号</dt>
+            <dd>{{ detail.code }}</dd>
+          </div>
+          <div>
+            <dt>MAC 地址</dt>
+            <dd>{{ detail.mac || '—' }}</dd>
+          </div>
+          <div v-if="state.platform" class="full">
+            <dt>所属医院</dt>
+            <dd>{{ hospitalName(detail.hospitalId) }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="device-group">
+        <h3>绑定信息</h3>
+        <dl class="device-grid triple">
+          <div>
+            <dt>绑定患者</dt>
+            <dd>{{ person(detail.patientId)?.name || (detail.hospitalId ? '待分配' : '—') }}</dd>
+          </div>
+          <div>
+            <dt>小程序绑定</dt>
+            <dd>
+              <MiniBinding v-if="detail.patientId" :bound="detail.mini" />
+              <template v-else>{{ detail.mini ? '已绑定' : '未绑定' }}</template>
+            </dd>
+          </div>
+          <div>
+            <dt>分配日期</dt>
+            <dd>{{ detail.bound || '—' }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="device-group">
+        <h3>运行状态</h3>
+        <dl class="device-grid">
+          <div>
+            <dt>电量</dt>
+            <dd>{{ detail.battery == null ? '—' : detail.battery + '%' }}</dd>
+          </div>
+          <div>
+            <dt>WiFi 状态</dt>
+            <dd>{{ detail.wifi || '—' }}</dd>
+          </div>
+          <div>
+            <dt>固件版本</dt>
+            <dd>{{ detail.version || '—' }}</dd>
+          </div>
+          <div>
+            <dt>最后活跃</dt>
+            <dd>{{ detail.heartbeat || '—' }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section v-if="detail.hospitalId" class="device-group">
+        <h3>设备操作</h3>
+        <div class="xz-line device-tools">
+          <ElButton type="primary" plain @click="ui.testDevice = detail.id">测试</ElButton>
+          <ElButton @click="ui.memoryDevice = detail.id">设备记忆体</ElButton>
+        </div>
+        <p v-if="detail.lastAction" class="xz-hint device-action-hint">{{ detail.lastAction }}</p>
+      </section>
     </div>
     <template #footer>
       <ElButton
@@ -172,8 +220,89 @@
 </script>
 
 <style scoped>
+  .device-detail {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .device-head {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--xz-line);
+  }
+
+  .device-name {
+    font-size: 18px;
+    line-height: 26px;
+  }
+
+  .device-group {
+    padding-top: 20px;
+  }
+
+  .device-group + .device-group {
+    margin-top: 20px;
+    border-top: 1px solid var(--xz-line);
+  }
+
+  .device-group h3 {
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--xz-ink);
+  }
+
+  .device-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 20px;
+  }
+
+  .device-grid.triple {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 16px;
+  }
+
+  .device-grid > div {
+    min-width: 0;
+  }
+
+  .device-grid .full {
+    grid-column: 1 / -1;
+  }
+
+  .device-grid dt {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--xz-soft);
+  }
+
+  .device-grid dd {
+    margin-top: 4px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+    color: var(--xz-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .device-tools {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .device-action-hint {
+    margin-top: 10px;
+  }
+
   .memory-text {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  @media (width <= 440px) {
+    .device-grid.triple {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 </style>

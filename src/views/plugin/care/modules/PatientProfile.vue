@@ -37,40 +37,14 @@
     <div class="profile-content">
       <ElTabs v-model="tab">
         <ElTabPane label="基本档案" name="基本档案">
-          <div :class="can(805) ? 'profile-cols' : ''">
-            <div>
-              <h2>基本信息</h2>
-              <dl class="xz-facts patient-facts">
-                <dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>管理药师</dt
-                ><dd>{{ p.pharmacist || '—' }}</dd> <dt>首次接诊</dt
-                ><dd>{{ p.firstPharmacist || '—' }}</dd> <dt>建档来源</dt
-                ><dd>{{ displayLabel(p.source) }}</dd> <dt>建档日期</dt><dd>{{ p.created }}</dd>
-                <dt>更新时间</dt><dd>{{ p.updated || p.created }}</dd>
-              </dl>
-            </div>
-            <div v-if="can(805)">
-              <div class="xz-split">
-                <h2>提醒设备</h2>
-                <ElButton v-if="speaker" type="primary" link @click="showDevice(speaker.id)"
-                  >设备详情</ElButton
-                >
-                <ElButton v-else type="primary" link @click="binding(id)">分配设备</ElButton>
-              </div>
-              <dl v-if="speaker" class="xz-facts device-facts">
-                <dt>小智音箱</dt>
-                <dd class="xz-line">
-                  <b>{{ speaker.code }}</b>
-                  <span :class="['xz-dot', speaker.online ? 'green' : 'orange']">{{
-                    speaker.online ? '在线' : '离线'
-                  }}</span>
-                </dd>
-                <dt>小程序绑定</dt><dd><MiniBinding :bound="speaker.mini" /></dd> <dt>分配日期</dt
-                ><dd>{{ speaker.bound || '—' }}</dd> <dt>最后活跃</dt
-                ><dd>{{ speaker.heartbeat || '—' }}</dd>
-              </dl>
-              <p v-else class="xz-muted mt-4">暂未分配设备</p>
-            </div>
-          </div>
+          <h2>基本信息</h2>
+          <dl class="xz-facts patient-facts">
+            <dt>手机号</dt><dd>{{ p.phone }}</dd> <dt>管理药师</dt
+            ><dd>{{ p.pharmacist || '—' }}</dd> <dt>首次接诊</dt
+            ><dd>{{ p.firstPharmacist || '—' }}</dd> <dt>建档来源</dt
+            ><dd>{{ displayLabel(p.source) }}</dd> <dt>建档日期</dt><dd>{{ p.created }}</dd>
+            <dt>更新时间</dt><dd>{{ p.updated || p.created }}</dd>
+          </dl>
         </ElTabPane>
         <ElTabPane name="日常作息" label="日常作息" lazy>
           <PatientRoutine :patient="p" />
@@ -94,20 +68,63 @@
             ><dd>{{ p.history || '未填写' }}</dd> <dt>既往史</dt><dd>{{ p.past || '未填写' }}</dd>
           </dl>
         </ElTabPane>
+        <ElTabPane v-if="can(805)" label="设备信息" name="设备信息" lazy>
+          <div class="xz-split">
+            <h2>设备信息</h2>
+            <ElButton v-if="speaker" type="primary" plain @click="showDevice(speaker.id)"
+              >设备详情</ElButton
+            >
+            <ElButton v-else type="primary" plain @click="binding(id)">分配设备</ElButton>
+          </div>
+          <dl v-if="speaker" class="xz-facts device-facts">
+            <dt>小智音箱</dt>
+            <dd class="xz-line">
+              <b>{{ speaker.code }}</b>
+              <span :class="['xz-dot', speaker.online ? 'green' : 'orange']">{{
+                speaker.online ? '在线' : '离线'
+              }}</span>
+            </dd>
+            <dt>小程序绑定</dt><dd><MiniBinding :bound="speaker.mini" /></dd> <dt>分配日期</dt
+            ><dd>{{ speaker.bound || '—' }}</dd> <dt>最后活跃</dt
+            ><dd>{{ speaker.heartbeat || '—' }}</dd>
+          </dl>
+          <ElEmpty v-else description="暂未分配设备" :image-size="76" />
+        </ElTabPane>
         <ElTabPane label="联系信息" name="联系信息" lazy>
           <div class="xz-split">
-            <h2>患者本人 · {{ p.phone }}</h2>
+            <h2>联系信息</h2>
             <ElButton type="primary" plain @click="editPatient(id, '联系信息')"
               >管理联系人</ElButton
             >
           </div>
-          <div class="xz-record contact" v-for="f in p.family" :key="f.phone">
-            <b>{{ f.name }}</b
-            ><span>{{ f.relation }}</span
-            ><span>{{ f.phone }}</span>
-            <span v-if="f.primary" class="xz-tag blue">主要联系人</span>
-          </div>
-          <ElEmpty v-if="!p.family.length" description="暂无联系人" :image-size="76" />
+          <dl class="xz-facts contact-facts">
+            <dt>患者本人</dt><dd>{{ p.name }}</dd> <dt>本人手机号</dt><dd>{{ p.phone }}</dd>
+          </dl>
+          <section class="family-section">
+            <h3 class="family-title"
+              >家属联系人 <span class="xz-count">{{ p.family.length }}</span></h3
+            >
+            <div v-if="p.family.length" class="contact-list">
+              <div class="contact-row contact-head" aria-hidden="true">
+                <span>姓名</span>
+                <span>关系</span>
+                <span>手机号</span>
+              </div>
+              <div
+                v-for="(f, i) in p.family"
+                :key="`${f.phone}-${i}`"
+                class="xz-record contact-row"
+              >
+                <div class="contact-name">
+                  <b>{{ f.name }}</b>
+                  <span v-if="f.primary" class="xz-tag blue">主要联系人</span>
+                </div>
+                <span class="contact-relation">{{ f.relation }}</span>
+                <span class="contact-phone">{{ f.phone }}</span>
+              </div>
+            </div>
+            <ElEmpty v-else description="暂无联系人" :image-size="76" />
+          </section>
         </ElTabPane>
       </ElTabs>
     </div>
@@ -149,6 +166,7 @@
         (section === '处方记录' && can(803))
       )
         return section
+      if (can(805) && ['设备信息', '提醒设备'].includes(section)) return '设备信息'
       if (can(803) && ['患者概览', '用药概览', '用药计划', '提醒方案'].includes(section))
         return '用药概览'
       return '基本档案'
@@ -221,23 +239,23 @@
     margin-left: 0;
   }
 
-  .profile-cols h2 {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-  }
-
-  .device-facts.xz-facts {
-    grid-template-columns: 88px minmax(0, 1fr);
+  .device-facts.xz-facts,
+  .contact-facts.xz-facts {
+    grid-template-columns: 88px minmax(0, 1fr) 88px minmax(0, 1fr);
   }
 
   .xz-facts dd.xz-line {
     flex-wrap: wrap;
   }
 
-  @media (width <= 1160px) {
+  @media (width <= 760px) {
     .patient-facts.xz-facts {
       grid-template-columns: 76px minmax(0, 1fr);
+    }
+
+    .device-facts.xz-facts,
+    .contact-facts.xz-facts {
+      grid-template-columns: 88px minmax(0, 1fr);
     }
   }
 
@@ -245,12 +263,76 @@
     grid-template-columns: 104px minmax(0, 1fr);
   }
 
-  .contact {
+  .family-section {
+    padding-top: 20px;
+    margin-top: 20px;
+    border-top: 1px solid var(--xz-line);
+  }
+
+  .family-title {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 24px;
+    color: var(--xz-ink);
+  }
+
+  .contact-list {
+    margin-top: 12px;
+  }
+
+  .contact-row {
     display: grid;
-    grid-template-columns: minmax(110px, 190px) 98px 132px auto;
-    gap: 20px;
-    place-items: center start;
+    grid-template-columns: minmax(160px, 1.3fr) minmax(90px, 0.7fr) minmax(140px, 1fr);
+    gap: 16px;
+    align-items: center;
+    padding: 13px 14px;
     overflow-wrap: anywhere;
+  }
+
+  .contact-head {
+    padding-block: 8px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--xz-soft);
+    background: var(--xz-pale);
+    border: 0;
+    border-radius: 6px;
+  }
+
+  .contact-name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .contact-relation {
+    color: var(--xz-text);
+  }
+
+  .contact-phone {
+    font-weight: 500;
+    color: var(--xz-ink);
+  }
+
+  @media (width <= 640px) {
+    .contact-head {
+      display: none;
+    }
+
+    .contact-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      padding: 12px 4px;
+    }
+
+    .contact-phone {
+      grid-column: 1 / -1;
+    }
   }
 
   .profile-content dd {

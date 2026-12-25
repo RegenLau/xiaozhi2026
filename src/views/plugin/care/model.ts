@@ -271,9 +271,7 @@ export function useCarePage() {
   // 整体方案编辑最近一次排定的版本，今日用药仍按实际生效日期取任务。
   const latestPlan = (id: number) => schedules(id).at(-1)
   function prescriptionStatus(record: import('./api').Prescription) {
-    if (record.storedOnly) return '仅存档'
-    const plan = schedules(record.patientId).find((v) => v.rx === record.number)
-    return plan ? (plan.start > state.value.today ? '明日生效' : '当前方案') : ''
+    return record.storedOnly ? '仅存档' : ''
   }
   const prescriptionsFor = (id: number) =>
     state.value.prescriptions
